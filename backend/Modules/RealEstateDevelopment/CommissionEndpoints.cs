@@ -143,6 +143,20 @@ public static partial class RealEstateDevelopmentEndpoints
         }).RequireModuleMutation("real-estate-development", "realestate.commission.manage")
           .Produces<CommissionEntitlementDto>();
 
+        group.MapPost("/commissions/entitlements/{entitlementId:guid}/confirm-payment", async (Guid legalEntityId, Guid entitlementId,
+            ConfirmCommissionPaymentRequest request, HttpContext http, CommissionService service,
+            IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AuthorizeAsync(http, subjects, authorizer, "realestate.commission.manage", legalEntityId, ct);
+            if (access is null) return Results.Unauthorized();
+            if (!access.Allowed) return Results.Forbid();
+            var key = IdempotencyKey(http);
+            if (key is null) return IdempotencyProblem();
+            try { return Results.Ok(await service.ConfirmPaymentAsync(access.Tenant, legalEntityId, entitlementId, access.ActorId, key, request, ct)); }
+            catch (RealEstateDevelopmentException error) { return Error(error); }
+        }).RequireModuleMutation("real-estate-development", "realestate.commission.manage")
+          .Produces<CommissionEntitlementDto>();
+
         group.MapPost("/commissions/entitlements/{entitlementId:guid}/clawback", async (Guid legalEntityId, Guid entitlementId,
             RecordCommissionClawbackRequest request, HttpContext http, CommissionService service,
             IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>

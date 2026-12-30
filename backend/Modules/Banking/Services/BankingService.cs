@@ -87,6 +87,19 @@ public sealed class BankingService(BankingRepository repository, ILedgerControlB
     public Task<ForecastVersionDto> CreateForecastVersionAsync(TenantId tenant, Guid actorId, CreateForecastVersionRequest request, CancellationToken ct) => repository.CreateForecastVersionAsync(tenant, actorId, request, ct);
     public Task<ForecastItemDto> CreateForecastItemAsync(TenantId tenant, Guid actorId, CreateForecastItemRequest request, CancellationToken ct) => repository.CreateForecastItemAsync(tenant, actorId, request, ct);
     public Task<ForecastPage?> GetForecastAsync(TenantId tenant, Guid legalEntityId, DateOnly? asOfDate, int? horizonDays, CancellationToken ct) => repository.GetForecastAsync(tenant, legalEntityId, asOfDate, horizonDays, ct);
+    public async Task<IReadOnlyList<OwnerCashForecastLine>> GetOwnerForecastSourcesAsync(TenantId tenant, Guid entity,
+        DateOnly asOfDate, DateOnly horizonEndDate, CancellationToken ct)
+    {
+        if (horizonEndDate < asOfDate || horizonEndDate.DayNumber-asOfDate.DayNumber > 366)
+            throw new BankingException("banking.forecast_invalid","Check the forecast horizon.");
+        var facts = new List<OwnerCashForecastLine>();
+        foreach (var source in services.GetServices<IOwnerCashForecastSource>())
+            facts.AddRange(await source.ReadAsync(tenant,entity,asOfDate,horizonEndDate,ct));
+        return facts.GroupBy(f => (f.SourceModule,f.SourceDocumentId,f.SourceLineId,f.Direction))
+            .Select(g => g.OrderByDescending(f => f.SourceVersion,StringComparer.Ordinal).First())
+            .OrderBy(f => f.DueDate).ThenBy(f => f.SourceModule,StringComparer.Ordinal)
+            .ThenBy(f => f.SourceLineId,StringComparer.Ordinal).ToArray();
+    }
     public Task<ForecastPage?> GetForecastVersionAsync(TenantId tenant, Guid legalEntityId, Guid versionId, CancellationToken ct) => repository.GetForecastVersionAsync(tenant, legalEntityId, versionId, ct);
     public Task<AccountChangeRequestDto> CreateAccountChangeRequestAsync(TenantId tenant, Guid actorId, Guid legalEntityId, Guid accountId, CreateAccountChangeRequest request, CancellationToken ct) => repository.CreateAccountChangeRequestAsync(tenant, actorId, legalEntityId, accountId, request, ct);
     public Task<AccountChangeRequestDto> DecideAccountChangeRequestAsync(TenantId tenant, Guid actorId, Guid legalEntityId, Guid id, ChangeRequestDecisionRequest request, CancellationToken ct) => repository.DecideAccountChangeRequestAsync(tenant, actorId, legalEntityId, id, request, ct);

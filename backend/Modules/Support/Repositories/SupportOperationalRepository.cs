@@ -12,12 +12,32 @@ public sealed class SupportOperationalRepository(NpgsqlDataSource dataSource, IS
     ISupportHandoffCompletionInterceptor? completionInterceptor = null)
 {
     private static readonly JsonSerializerOptions HandoffJsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly HashSet<string> ReferenceModules = new(StringComparer.OrdinalIgnoreCase) { "sales", "invoicing", "inventory", "service", "quality", "crm", "payments", "purchasing" };
+    private static readonly HashSet<string> ReferenceModules = new(StringComparer.OrdinalIgnoreCase) { "sales", "invoicing", "inventory", "service", "quality", "crm", "payments", "purchasing", "real-estate-development" };
     private static readonly HashSet<string> HandoffCapabilities = new(StringComparer.OrdinalIgnoreCase) { "service", "quality", "returns", "refunds", "crm" };
+
+    internal async Task<bool> HasContractReferenceAsync(TenantId tenant, Guid entity, Guid contract, Guid buyer, Guid caseId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantAsync(connection, transaction, tenant, ct);
+        await using var command = new NpgsqlCommand("""
+            select exists (
+                select 1 from business_support.support_case c
+                join business_support.support_case_reference r on r.tenant_id=c.tenant_id and r.case_id=c.id
+                where c.tenant_id=$1 and c.legal_entity_id=$2 and c.customer_party_id=$3 and c.id=$4
+                  and r.source_module='real-estate-development' and r.source_type='Contract' and r.source_id=$5
+            )
+            """,connection,transaction);
+        Add(command,tenant.Value,entity,buyer,caseId,contract);
+        return await command.ExecuteScalarAsync(ct) is true;
+    }
 
     public async Task<CaseReferenceView> AddReferenceAsync(TenantId tenantId, Guid actorId, Guid caseId, AddCaseReferenceRequest request, CancellationToken ct)
     {
-        if (!ReferenceModules.Contains(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceType)) throw new SupportException("support.reference_type_not_allowed");
+        if (!ReferenceModules.Contains(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceType) ||
+            request.SourceModule.Equals("real-estate-development",StringComparison.OrdinalIgnoreCase) &&
+            (request.SourceType != "Contract" || request.SourceId == Guid.Empty))
+            throw new SupportException("support.reference_type_not_allowed");
         await using var connection = await dataSource.OpenConnectionAsync(ct); await using var transaction = await connection.BeginTransactionAsync(ct); await SetTenantAsync(connection, transaction, tenantId, ct);
         await EnsureCaseAsync(connection, transaction, tenantId, caseId, ct);
         var id = Guid.CreateVersion7();

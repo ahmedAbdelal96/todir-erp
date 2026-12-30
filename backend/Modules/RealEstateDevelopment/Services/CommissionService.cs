@@ -20,6 +20,7 @@ public sealed class CommissionService(
     IFinanceBaseCapabilities financeBase,
     IInvoicingSourceCapabilities invoicing,
     IReceiptStatusReader receipts,
+    ICompletedPaymentSourceReader completedPayments,
     IModuleLifecycleEnforcer lifecycle,
     TimeProvider clock)
 {
@@ -30,7 +31,7 @@ public sealed class CommissionService(
 
     private static readonly HashSet<string> AllowedEarningTriggers = new(StringComparer.Ordinal)
     {
-        "Signing", "CollectionThreshold", "Milestone"
+        "Signing", "CollectionThreshold", "SigningAndCollectionThreshold", "Milestone"
     };
 
     private static readonly HashSet<string> AllowedAttributionModes = new(StringComparer.Ordinal)
@@ -345,6 +346,24 @@ public sealed class CommissionService(
         return await repo.RecordSettlementRequestAsync(tenant, entity, entitlementId, actor, $"settle:{entitlementId:N}:{key}", ent.EarnedAmount, ownerModule, ownerReference, evidence, ct);
     }
 
+    public async Task<CommissionEntitlementDto> ConfirmPaymentAsync(TenantId tenant,Guid entity,Guid entitlementId,Guid actor,
+        string idempotencyKey,ConfirmCommissionPaymentRequest input,CancellationToken ct)
+    {
+        await EnsureEnabledAsync(tenant,entity,"real-estate-development",ct);
+        var key = RealEstateCommercialRules.NormalizeKey(idempotencyKey);
+        var evidence = RealEstateCommercialRules.NormalizeReference(input.EvidenceReference,500,"realestate.evidence_required");
+        var entitlement = await GetEntitlementAsync(tenant,entity,entitlementId,ct);
+        var agreement = await GetAgreementAsync(tenant,entity,entitlement.AgreementId,ct);
+        if (agreement.PartyId is not Guid party)
+            throw new RealEstateDevelopmentException("realestate.commission_payment_unavailable",409);
+        var payment = await completedPayments.FindCompletedPaymentAsync(tenant,entity,input.PaymentId,ct);
+        if (payment is null || payment.Direction != "Outgoing" || payment.PartyId != party ||
+            payment.CurrencyCode != entitlement.CurrencyCode || payment.Amount <= 0)
+            throw new RealEstateDevelopmentException("realestate.commission_payment_mismatch",409);
+        return await repo.RecordPaidAsync(tenant,entity,entitlementId,actor,$"paid:{entitlementId:N}:{key}",
+            payment.Amount,payment.PaymentId,evidence,ct);
+    }
+
     public async Task<CommissionEntitlementDto> RecordClawbackAsync(TenantId tenant, Guid entity, Guid entitlementId, Guid actor, string idempotencyKey, RecordCommissionClawbackRequest input, CancellationToken ct)
     {
         await EnsureEnabledAsync(tenant, entity, "real-estate-development", ct);
@@ -370,31 +389,34 @@ public sealed class CommissionService(
         if (input.RecoveredAmount <= 0m)
             throw new RealEstateDevelopmentException("realestate.commission_recovery_invalid");
 
-        string? ownerModule = null;
-        string? ownerReference = null;
-        if (input.OwnerReceiptId.HasValue)
-        {
-            var found = await receipts.ReadReceiptsAsync(tenant, entity, [input.OwnerReceiptId.Value], ct);
-            var receipt = found.SingleOrDefault()
-                ?? throw new RealEstateDevelopmentException("realestate.owner_receipt_not_found", 409);
-            if (!string.Equals(receipt.State, "Completed", StringComparison.Ordinal))
-                throw new RealEstateDevelopmentException("realestate.owner_receipt_not_completed", 409);
-            ownerModule = "payments";
-            ownerReference = receipt.PaymentId.ToString();
-        }
+        if (input.OwnerReceiptId is not Guid receiptId)
+            throw new RealEstateDevelopmentException("realestate.owner_receipt_required",409);
+        var found = await receipts.ReadReceiptsAsync(tenant, entity, [receiptId], ct);
+        var receipt = found.SingleOrDefault()
+            ?? throw new RealEstateDevelopmentException("realestate.owner_receipt_not_found", 409);
+        var entitlement = await GetEntitlementAsync(tenant,entity,entitlementId,ct);
+        var agreement = await GetAgreementAsync(tenant,entity,entitlement.AgreementId,ct);
+        if (!string.Equals(receipt.State, "Completed", StringComparison.Ordinal) ||
+            receipt.PartyId != agreement.PartyId || receipt.Currency != entitlement.CurrencyCode ||
+            receipt.Amount != input.RecoveredAmount || receipt.RefundRestricted)
+            throw new RealEstateDevelopmentException("realestate.owner_receipt_mismatch",409);
+        var ownerModule = "payments";
+        var ownerReference = receipt.PaymentId.ToString();
 
         return await repo.RecordRecoveryAsync(tenant, entity, entitlementId, actor, $"recover:{entitlementId:N}:{key}", input.RecoveredAmount, ownerModule, ownerReference, evidence, ct);
     }
 
     private async Task<CollectionStatement?> SafeReadContractStatementAsync(TenantId tenant, Guid entity, Guid contractId, DateOnly agingDate, CancellationToken ct)
     {
-        try
+        var rows = new List<StatementInstallment>();
+        var evidence = new Dictionary<Guid, ReceiptStatus>();
+        for (var page = 1; ; page++)
         {
-            return await collections.StatementAsync(tenant, entity, contractId, null, agingDate, 1, 100, null, null, null, null, null, null, ct);
-        }
-        catch (RealEstateDevelopmentException)
-        {
-            return null;
+            var batch = await collections.StatementAsync(tenant, entity, contractId, null, agingDate, page, 100,
+                null, null, null, null, null, null, ct);
+            rows.AddRange(batch.Items);
+            foreach (var receipt in batch.Receipts) evidence[receipt.PaymentId] = receipt;
+            if (!batch.HasMore) return batch with { Items = rows, Receipts = evidence.Values.ToArray() };
         }
     }
 
@@ -418,14 +440,25 @@ public sealed class CommissionService(
 
     private static decimal ComputeQualifiedCollected(CollectionStatement? statement, IReadOnlyList<string> excludedComponents)
     {
-        if (statement is null) return 0m;
+        if (statement is null) throw new RealEstateDevelopmentException("realestate.receivable_unavailable",409);
+        var verified = statement.Receipts.ToDictionary(r => r.PaymentId);
+        var seen = new HashSet<Guid>();
         var excludedSet = new HashSet<string>(excludedComponents, StringComparer.OrdinalIgnoreCase);
         decimal collected = 0m;
         foreach (var item in statement.Items)
         {
             if (excludedSet.Contains(item.Component)) continue;
-            if (item.Source is not null)
-                collected += item.Source.Settled;
+            if (item.Source is not { } source || item.Coverage != "Verified") continue;
+            foreach (var application in source.Applications)
+            {
+                if (application.CreditType != "Payment" || application.ReversedOn.HasValue ||
+                    application.AppliedOn > statement.AgingDate || !Guid.TryParse(application.CreditReference, out var id) ||
+                    !verified.TryGetValue(id, out var receipt) || receipt.State != "Completed" ||
+                    receipt.PaymentDate > statement.AgingDate || receipt.RefundRestricted ||
+                    receipt.CreditItemId != application.CreditItemId || receipt.Currency != item.Currency ||
+                    receipt.PartyId != source.Obligation.BuyerId || !seen.Add(application.ApplicationId)) continue;
+                collected += application.Applied;
+            }
         }
         return collected;
     }
@@ -451,6 +484,14 @@ public sealed class CommissionService(
             if (eligibleBase > 0m && qualifiedCollected >= required)
                 return ("EligibleEarned", calculated);
             return ("Calculated", 0m);
+        }
+        if (version.EarningTrigger == "SigningAndCollectionThreshold")
+        {
+            var signingShare = version.SigningSharePercent ?? 0m;
+            var signingEarned = RoundMoney(calculated * signingShare / 100m, rounding);
+            var required = RoundMoney(eligibleBase * (version.CollectionThresholdPercent ?? 100m) / 100m, rounding);
+            var earned = eligibleBase > 0m && qualifiedCollected >= required ? calculated : signingEarned;
+            return (earned > 0m ? "EligibleEarned" : "Calculated", earned);
         }
 
         return ("Calculated", 0m);
@@ -511,8 +552,12 @@ public sealed class CommissionService(
             throw new RealEstateDevelopmentException("realestate.cap_amount_invalid");
         if (!AllowedEarningTriggers.Contains(earningTrigger))
             throw new RealEstateDevelopmentException("realestate.earning_trigger_invalid");
-        if (earningTrigger == "CollectionThreshold" && (!collectionThresholdPercent.HasValue || collectionThresholdPercent.Value <= 0m || collectionThresholdPercent.Value > 100m))
+        if (earningTrigger is "CollectionThreshold" or "SigningAndCollectionThreshold" &&
+            (!collectionThresholdPercent.HasValue || collectionThresholdPercent.Value <= 0m || collectionThresholdPercent.Value > 100m))
             throw new RealEstateDevelopmentException("realestate.collection_threshold_invalid");
+        if (earningTrigger == "SigningAndCollectionThreshold" &&
+            (!signingSharePercent.HasValue || signingSharePercent.Value <= 0m || signingSharePercent.Value >= 100m))
+            throw new RealEstateDevelopmentException("realestate.signing_share_invalid");
         if (signingSharePercent.HasValue && (signingSharePercent.Value < 0m || signingSharePercent.Value > 100m))
             throw new RealEstateDevelopmentException("realestate.signing_share_invalid");
     }

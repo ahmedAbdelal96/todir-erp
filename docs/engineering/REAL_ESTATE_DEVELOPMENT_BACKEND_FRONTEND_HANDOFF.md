@@ -3,7 +3,7 @@
 Canonical pack: `docs/modules/34_ERP_SAAS_REAL_ESTATE_DEVELOPMENT_REQUIREMENTS_AND_TECHNICAL_DESIGN_PACK.md`
 
 Scope: **R01–R04 Backend & PostgreSQL (`BACKEND COMPLETE — R01–R04 API HANDOFF`)**.
-Sections below extend the baseline through R05–R06 collections and amendment evidence. Legal effectiveness, property billing issuance, cheque recognition, concession posting, release and refund liability require specialist decisions. R07–R10 are outside this handoff.
+Sections below cover the implemented backend paths through R08 and the R09 handover recording path. Legal effectiveness, property billing issuance, cheque recognition, concession posting, release and refund liability retain their recorded specialist gates. R10 coverage is described below.
 
 ---
 
@@ -456,18 +456,20 @@ Base route prefix for all endpoints below:
 | POST | `/contracts/{contractId:guid}/commissions/calculate` | `realestate.commission.manage` | Required | Idempotent server-authoritative calculation from active attribution + contract schedule |
 | POST | `/commissions/entitlements/{entitlementId:guid}/progress` | `realestate.commission.manage` | Required | Re-evaluate verified owner collections / milestone trigger |
 | POST | `/commissions/entitlements/{entitlementId:guid}/request-settlement` | `realestate.commission.manage` | Required | Create AP payable draft via `invoicing` (external) or `hr-payroll` intent (internal); preserves `RE-G05` |
+| POST | `/commissions/entitlements/{entitlementId:guid}/confirm-payment` | `realestate.commission.manage` | Required | `ConfirmCommissionPaymentRequest(paymentId,evidenceReference)` verifies completed outgoing Payments owner fact, beneficiary, currency and payable headroom before increasing `paidAmount` |
 | POST | `/commissions/entitlements/{entitlementId:guid}/clawback` | `realestate.commission.manage` | Required | Record recoverable clawback without erasing historical paid/earned amounts |
-| POST | `/commissions/entitlements/{entitlementId:guid}/recover` | `realestate.commission.manage` | Required | Record recovery (optionally verified against `Payments` `ownerReceiptId`) |
+| POST | `/commissions/entitlements/{entitlementId:guid}/recover` | `realestate.commission.manage` | Required | `RecordCommissionRecoveryRequest(recoveredAmount,ownerReceiptId,evidenceReference)` requires a completed matching Payments receipt; claim and actual recovery remain distinct |
 
 **State Machine (`StageCode`)**:
 `Estimated` → `Calculated` → `EligibleEarned` → `ApprovedPayable` → `Paid` / `Recovered`
 - `Signing` trigger earns `signingSharePercent` (default 100%) immediately on calculation.
 - `CollectionThreshold` trigger earns only when verified owner receipts on non-excluded schedule components reach `collectionThresholdPercent` of `commissionBaseAmount`.
+- `SigningAndCollectionThreshold` earns `signingSharePercent` at effective signature and the remaining amount only after verified eligible collections reach the threshold. The canonical 24,000 EGP example yields 12,000 at signing, then the remaining 12,000 after 360,000 collected; the 60/40 beneficiaries receive 7,200/4,800 first and 14,400/9,600 in total.
 - `Milestone` trigger remains `Calculated` until progressed with milestone evidence.
 - **Preserved Specialist Gate (`RE-G05`)**: `request-settlement` creates an `Invoicing` Payable **Draft** (`ownerSettlementModule = "invoicing"`) or records a `hr-payroll` intent; it never posts AP, executes payroll, or disburses cash.
 
 **Key Error Codes**:
-`409 realestate.commission_agreement_conflict`, `409 realestate.concurrency_conflict`, `409 realestate.broker_party_inactive`, `409 realestate.salesperson_not_in_entity`, `409 realestate.attribution_required`, `409 realestate.commission_not_eligible`, `409 realestate.commission_clawback_invalid`, `409 realestate.commission_recovery_invalid`, `409 realestate.owner_receipt_not_found`, `409 realestate.owner_receipt_not_completed`.
+`409 realestate.commission_agreement_conflict`, `409 realestate.concurrency_conflict`, `409 realestate.broker_party_inactive`, `409 realestate.salesperson_not_in_entity`, `409 realestate.attribution_required`, `409 realestate.commission_not_eligible`, `409 realestate.commission_clawback_invalid`, `409 realestate.commission_recovery_invalid`, `409 realestate.commission_payment_mismatch`, `409 realestate.commission_payment_already_used`, `409 realestate.owner_receipt_required`, `409 realestate.owner_receipt_mismatch`, `409 realestate.owner_receipt_already_used`.
 
 ### RE-UX13a / RE-UX13b / RE-UX13c — Development Cost Management, Allocation & Cash Forecasting
 
@@ -488,6 +490,8 @@ Base route prefix for all endpoints below:
 | GET | `/developments/{developmentId:guid}/unit-profitability?currencyCode={cur}` | `realestate.cost.read` | No | Operational unit cost & estimated margin (`isOperationalEstimate: true`, `recognizedAccountingProfitAvailable: false`) |
 | GET | `/developments/{developmentId:guid}/cash-forecast?asOfDate={d}&horizonEndDate={d}&currencyCode={cur}` | `realestate.cost.read` | No | Expected collections, conditional obligations, assigned rights outflow, commitments, and funding gap |
 
+Banking exposes `GET /api/v1/banking/cash-forecast/owner-sources?legalEntityId={id}&asOfDate={d}&horizonEndDate={d}` under `banking.cash_forecast.read`. Each typed source line carries module, document, owner open item, version, due date, direction, amount, currency and coverage. Real Estate supplies issued, verified outstanding receivables only. Assigned rights mark coverage as `AssignedRightRestricted`; conditional and unissued installments do not become forecast cash. Planning consumes the same owner source through `IPlanningOwnerReconciliationSource`. Both readers traverse all contract and statement pages and deduplicate owner identities.
+
 **Preserved Specialist Gates (`RE-G03`, `RE-G04`, `RE-G06`)**:
 - Operational unit margin and development cost summaries are **operational estimates only** (`recognizedAccountingProfitAvailable: false`); they never represent statutory WIP, COGS, or recognized accounting profit.
 - `Construction` activation is optional (`constructionActive: false` when not enabled).
@@ -495,3 +499,26 @@ Base route prefix for all endpoints below:
   - `BRK-ATLAS-01`: External broker agreement on `DEV-ATLAS-01` (2%, `CollectionThreshold` 20%, excludes `MaintenanceDeposit`, clawback enabled).
   - `POOL-ATLAS-INFRA`: Development-level cost pool (`MeasuredArea`, `EGP`) on `DEV-ATLAS-01`.
   - `AUTH-RIGHT-SEED-01`: Active assigned collection right (`100,000 EGP`) on `DEV-ATLAS-02` / `NILE-2026-302`.
+
+### RE-UX14 / RE-UX15 — Handover evidence and linked defects
+
+The backend supports factual appointment and possession events. `readinessCoverage=ProjectStateOnly` and `clearanceCoverage=EvidenceOnly` explicitly prevent specialist certification from being inferred from project state or a recorded clearance reference. It does not yet provide a signed file artifact, detailed meter and key checklist, readiness certification, or complete owner-verified 900,000/300,000 clearance policy. Frontend must show these as pending rather than infer them from event existence.
+
+| Method | Path | Permission | Idempotency-Key | Current effect |
+|---|---|---|---|---|
+| GET | `/contracts/{contractId}/handover` | `realestate.contract.read` plus financial read access | No | `HandoverPosition` with possession, appointment, clearance, issued owner outstanding, unissued matured/future/conditional schedule amounts, coverage, project state and immutable events |
+| POST | `/contracts/{contractId}/handover/events` | `realestate.contract.manage` plus financial read access | Required | `RecordHandoverEvent(eventKind,occurredOn,evidenceReference,supportCaseId,appointmentOn,recipientPartyId,authorityReference,checklistReference)` records appointment, delivery, return, clearance, refusal and defect events |
+
+`AppointmentScheduled` uses a future `appointmentOn`; `AppointmentCancelled` preserves the history. `KeysDelivered` requires the actual `recipientPartyId` and `checklistReference`. A nonbuyer recipient requires an `authorityReference`. Delivery records physical possession even when clearance has not yet been recorded. `KeysReturned` changes possession to `Returned`; a later delivery is a new immutable event. None of these transfers title, recognizes revenue or settles future installments. A `DefectReported` event requires an existing Support case linked through `POST /api/v1/support/cases/{caseId}/references` with `sourceModule=real-estate-development`, `sourceType=Contract`, and the same contract id. The Support owner also checks legal entity and buyer party. Unknown or unrelated cases fail with `409 realestate.handover_support_case_mismatch`. A repeated operation key with changed payload fails with `409 realestate.handover_idempotency_conflict`.
+
+For the canonical 1,200,000 EGP contract, a completed 900,000 EGP Payments receipt applied to the issued Subledger item leaves `issuedOutstanding=0` and `unissuedFutureAmount=300000`. `financialCoverage=Partial` prevents a false fully paid claim. The later handover event does not change either owner record.
+
+### RE-UX16 / R10 portfolio collection read
+
+`GET /portfolio/collections?asOfDate={date}&currencyCode={code}&developmentId={optionalId}` uses `realestate.contract.read` plus financial read access. It returns `PortfolioCollectionSnapshot` with contract count and consideration, issued original, issued settled, issued outstanding, unissued contractual balance and `coverage`. The issued figures come from Subledger owner positions. Contractual unissued amounts are reported separately to avoid counting one receivable twice. `coverage=CurrentOwnerBalancesNotHistoricalAsOf` explicitly states that the requested date labels the view but does not reconstruct historical owner balances. Opening migration, historical report reconstruction and full RE-UX16 portfolio dimensions remain open.
+
+### RE-UX17 opening reconciliation
+
+POST `/opening-batches` accepts OpeningManifest with sourceSystem, cutoff, currency, optional subledgerBatchId, historicalControl, arControl and 1–100 rows. Each row includes rowKey, contractId, revision, buyerId, historicalAggregate (nullable), openingAr, future, evidence, optional pendingChequeReference and ownerLineId. Send Idempotency-Key. Changed payload returns 409 realestate.opening_conflict. Duplicate row or contract keys return 400 realestate.opening_invalid.
+
+GET `/opening-batches/{batchId}` and POST suffixes `/validate`, `/reconcile`, `/commit`, `/retry` return OpeningResult with manifest, state and issues. All require subledger.opening.manage, subledger.read, payments.read and invoicing.customer_invoice.read plus realestate.contract.read for GET or realestate.contract.manage for POST. Commit and retry use batch identity. Restricted means inspect issues. Validated permits an atomic link to existing finalized Subledger lines. Linked confirms provenance only. A pending cheque requires owner review. No historical receipts or financial postings are generated.

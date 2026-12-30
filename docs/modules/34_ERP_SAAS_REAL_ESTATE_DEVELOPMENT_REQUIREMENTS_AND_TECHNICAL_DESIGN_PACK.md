@@ -319,6 +319,10 @@ Tenant in cache key only where needed to isolate; never send client-provided Ten
 
 ## 13. Migration, reports and operating evidence (R10)
 
+### Backend execution checkpoint
+
+Authorized scope is R07–R10 backend and PostgreSQL on `feature/multi-industry-erp`. Four focused authenticated PostgreSQL scenarios passed after 375 migrations and Development Seed, covering commission payment and recovery, outsourced payable and cost, allocation and owner forecasts, and possession with future obligations. The Real Estate module suite passed 12/12 when run on the isolated acceptance database. The architecture suite remains 22/23. Current persistence placement scan returned exactly the seven Construction files listed in §18.2 and no other module file, matching the documented baseline list; no changed file is in Construction. R09 now exposes `ProjectStateOnly` readiness and `EvidenceOnly` clearance coverage instead of implying specialist certification. R10 has a first owner-backed portfolio collection read, with issued Subledger balances kept separate from unissued contractual amounts and current-only coverage explicitly labeled. Its 1.2m/900k/300k authenticated PostgreSQL scenario passed 1/1 after the last source change, with build zero warnings and errors. Opening migration, historical as-of reconstruction and full portfolio dimensions remain open. Root/backend manuals, principles and erp-backend-architect applied. Local re10-batch on 49e14538 plus changes applied 376 scripts and Development Seed. Module 12/12, four integration passes including OpenAPI plus one successful R09/API20 retry after replacing the manifest row lock. RepositoryStructureValidator returned the seven §18.2 findings only. Next prove successful finalized opening links, pending instrument resolution and historical reports. Earlier PostgreSQL evidence remains valid for unchanged behavior; a later relevant source edit requires affected retest.
+
 ### 13.1 Opening conversion and historical integrity
 
 Set approved go-live cutoff per legal entity and currency; identify source systems/files, source row identity, external unit/contract IDs, current effective revision/rights and old references. Import preview validates hierarchy, overlap, duplicate external IDs, actual release/authority, signed price/fee components, party roles/liability, conditional dates, receipt aggregates vs detailed evidence, prior credits and open obligations, pending physical cheques, refund obligations, commission and source costs. Preserve uncertainty, unknown historic amount or unsupported source, no fake date/receipt/GL. A legacy aggregate cannot become many invented prior payments. Financial opening uses existing Ledger/Subledger/Banking/Projects owner opening mechanisms and approved reconciliation basis, not normal current-period cash or invoice creation; extension needed where owner doesn't cover commercial linkage/instruments. Import must not activate unapproved property or override live claims. Reconcile historical aggregate, open AR, commercial due/future, unapplied credit, pending instruments, cash/owner balances and cost control totals separately; difference has visible reason/owner and release decision. If legal/financial prerequisite missing, valid independent evidence remains draft/restricted, no financial falsehood. Preflight dry run and signed mapping; stable import batch identity and row key/hash; same replay returns outcome, conflicting payload requires correction batch. Partial valid rows allowed only by approved batch policy and explicit dependency groups; bundle atomic and owner opening reconciliation not marked complete prematurely. Row error export safe, retry only failed/unknown resolved rows using original key; no deleting successful ones. Support typical current templates by mapped columns and copy/paste, not ongoing custom Excel ledger. Verify tenant isolation and migration rollback/forward recovery on disposable DB and no destructive production reset.
@@ -1014,23 +1018,23 @@ RE04 crosswalk preserved verbatim for predecessor mapping; the RG mapping is the
 | RE3-A19 | RE4-U21 | RG01, RG04, RG05, RG08 | NOT RUN |
 | RE3-A20 | RE4-U19 | RG01, RG04, RG07, RG08 | NOT RUN |
 | RE3-A21 | RE4-U19 | RG01, RG04, RG07, RG08 | NOT RUN |
-| RE3-A22 | RE4-U22 | RG02, RG09, RG08 | NOT RUN |
-| RE3-A23 | RE4-U22 | RG02, RG09, RG08 | NOT RUN |
+| RE3-A22 | RE4-U22 | RG02, RG09, RG08 | PASS backend PostgreSQL T13, 24k signing/collection split; specialist settlement gate retained |
+| RE3-A23 | RE4-U22 | RG02, RG09, RG08 | PASS backend PostgreSQL T13, owner-confirmed 12k paid, 5k recovered, 7k claim outstanding; legal authorization remains gated |
 | RE3-A24 | RE4-U29 | RG05, RG06, RG07, RG08, RG09, RG13 | NOT RUN |
-| RE3-A25 | RE4-U23 | RG10, RG14 | NOT RUN |
-| RE3-A26 | RE4-U24 | RG10, RG07 | NOT RUN |
-| RE3-A27 | RE4-U24 | RG10, RG07 | NOT RUN |
-| RE3-A28 | RE4-U25 | RG10, RG07, RG11 | NOT RUN |
-| RE3-A29 | RE4-U24 | RG10, RG07 | NOT RUN |
+| RE3-A25 | RE4-U23 | RG10, RG14 | OPEN backend: PostgreSQL proves 120k owner incurred cost, 100k actual payment and 20k AP with one Projects fact; Construction-disabled variant remains unproved |
+| RE3-A26 | RE4-U24 | RG10, RG07 | PASS backend PostgreSQL R08, 350k/680k then 320k/620k after signed correction |
+| RE3-A27 | RE4-U24 | RG10, RG07 | PASS backend PostgreSQL R08, area/count allocation and 100k residual conserved; committed three-unit denominator unchanged after fourth unit added |
+| RE3-A28 | RE4-U25 | RG10, RG07, RG11 | PASS backend PostgreSQL R08, 2.7m EAC under inclusive and additional ETC |
+| RE3-A29 | RE4-U24 | RG10, RG07 | OPEN backend: PostgreSQL R08 proves missing denominator is unallocated and missing owner source rejected; sold-unit correction preview flags SOLD_UNIT_PERIOD_POLICY_REQUIRED, authorized period release unproved |
 | RE3-A30 | RE4-U25 | RG10, RG07, RG11 | NOT RUN |
 | RE3-A31 | RE4-U26 | RG11, RG08 | NOT RUN |
 | RE3-A32 | RE4-U26 | RG11, RG08 | NOT RUN |
-| RE3-A33 | RE4-U27 | RG04, RG07, RG12 | NOT RUN |
-| RE3-A34 | RE4-U30 | RG01, RG04, RG06, RG13, RG14 | NOT RUN |
+| RE3-A33 | RE4-U27 | RG04, RG07, RG12 | OPEN backend: PostgreSQL R09 proves 900k owner receipt, 300k future obligation, keys before clearance, appointment, recipient, checklist reference, return/re-delivery and Support linkage; signed artifact and certified readiness remain |
+| RE3-A34 | RE4-U30 | RG01, RG04, RG06, RG13, RG14 | OPEN — restricted manifest, replay and changed payload verified. Finalized link and cheque reconciliation unproved |
 | RE3-A35 | RE4-U34 | RG14, RG01, RG12 | NOT RUN |
 | RE3-A36 | RE4-U33 | RG14 | NOT RUN |
 | RE3-A37 | RE4-U37 | RG05, RG06, RG07, RG08, RG09, RG10, RG11, RG14 | NOT RUN |
-| RE3-A38 | RE4-U31 | RG10, RG11, RG13, RG14 | NOT RUN |
+| RE3-A38 | RE4-U31 | RG10, RG11, RG13, RG14 | OPEN — scoped current collection totals verified. Historical export outstanding |
 
 | RE04 ID | Owning gaps | Status |
 |---|---|---|

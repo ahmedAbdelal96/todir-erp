@@ -130,9 +130,6 @@ public sealed class DevelopmentCostService(
         var runNumber = RealEstateCommercialRules.NormalizeReference(input.RunNumber, 64, "realestate.run_number_required");
 
         var preview = await BuildAllocationPreviewAsync(tenant, entity, input.PoolId, input.DriverBasisOverride, policy, input.PriorRunId, ct);
-        if (preview.Issues.Count > 0 || preview.Lines.Count == 0)
-            throw new RealEstateDevelopmentException("realestate.allocation_not_executable", 409);
-
         return await repo.CommitAllocationRunAsync(tenant, entity, actor, $"cost-alloc:{key}", runNumber, preview, ct);
     }
 
@@ -207,7 +204,7 @@ public sealed class DevelopmentCostService(
             ? (snapshot is { Values.Count: > 0 } ? snapshot.Values[0].CurrencyCode : "EGP")
             : NormalizeCurrency(currencyCode);
 
-        decimal actualCost = 0m, openCommitment = 0m, uncommittedEtc = 0m, forecastTotal = 0m;
+        decimal actualCost = 0m, openCommitment = 0m, uncommittedEtc = 0m, inclusiveEtc = 0m, forecastTotal = 0m;
         if (snapshot is null)
         {
             issues.Add("PROJECTS_STATEMENT_UNAVAILABLE");
@@ -220,11 +217,17 @@ public sealed class DevelopmentCostService(
                     actualCost += v.Amount;
                 else if (string.Equals(v.Kind, "OpenCommitment", StringComparison.OrdinalIgnoreCase))
                     openCommitment += v.Amount;
-                else if (string.Equals(v.Kind, "ForecastEtc", StringComparison.OrdinalIgnoreCase) || string.Equals(v.Kind, "UncommittedEtc", StringComparison.OrdinalIgnoreCase) || string.Equals(v.Kind, "EstimatedCostToComplete", StringComparison.OrdinalIgnoreCase))
+                else if (string.Equals(v.Kind, "ForecastEtc", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(v.Category,"Inclusive",StringComparison.OrdinalIgnoreCase)) inclusiveEtc += v.Amount;
+                    else uncommittedEtc += v.Amount;
+                }
+                else if (string.Equals(v.Kind, "UncommittedEtc", StringComparison.OrdinalIgnoreCase) || string.Equals(v.Kind, "EstimatedCostToComplete", StringComparison.OrdinalIgnoreCase))
                     uncommittedEtc += v.Amount;
                 else if (string.Equals(v.Kind, "ForecastEac", StringComparison.OrdinalIgnoreCase) || string.Equals(v.Kind, "ForecastTotalCost", StringComparison.OrdinalIgnoreCase))
                     forecastTotal += v.Amount;
             }
+            uncommittedEtc += Math.Max(0m,inclusiveEtc-openCommitment);
             if (forecastTotal == 0m && (actualCost > 0m || openCommitment > 0m || uncommittedEtc > 0m))
                 forecastTotal = actualCost + openCommitment + uncommittedEtc;
         }
@@ -299,30 +302,34 @@ public sealed class DevelopmentCostService(
         decimal expectedCollections = 0m;
         decimal conditionalObligations = 0m;
 
-        var saleContracts = await contracts.ListSaleContractsAsync(tenant, entity, developmentId, null, null, null, null, 1, 100, ct);
-        foreach (var c in saleContracts.Items)
+        for (var contractPage = 1; ; contractPage++)
         {
-            if (string.Equals(c.State, "Cancelled", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!string.Equals(c.CurrencyCode, resolvedCurrency, StringComparison.OrdinalIgnoreCase)) continue;
-            try
+            var saleContracts = await contracts.ListSaleContractsAsync(tenant, entity, developmentId, null, null, null, null, contractPage, 100, ct);
+            foreach (var c in saleContracts.Items)
             {
-                var stmt = await collections.StatementAsync(tenant, entity, c.Id, null, asOfDate, 1, 100, null, null, null, null, null, null, ct);
-                foreach (var item in stmt.Items)
+                if (string.Equals(c.State, "Cancelled", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(c.CurrencyCode, resolvedCurrency, StringComparison.OrdinalIgnoreCase)) continue;
+                try
                 {
-                    if (item.Maturity == "EventTriggered" || item.DueDate is null)
+                    for (var statementPage = 1; ; statementPage++)
                     {
-                        conditionalObligations += item.Outstanding ?? item.ContractAmount;
-                    }
-                    else if (item.DueDate.Value <= horizonEndDate)
-                    {
-                        expectedCollections += item.Outstanding ?? item.ContractAmount;
+                        var stmt = await collections.StatementAsync(tenant, entity, c.Id, null, asOfDate, statementPage, 100, null, null, null, null, null, null, ct);
+                        foreach (var item in stmt.Items)
+                        {
+                            if (item.DueDate is null)
+                                conditionalObligations += item.Outstanding ?? item.ContractAmount;
+                            else if (item.DueDate.Value >= asOfDate && item.DueDate.Value <= horizonEndDate)
+                                expectedCollections += item.Outstanding ?? item.ContractAmount;
+                        }
+                        if (!stmt.HasMore) break;
                     }
                 }
+                catch (RealEstateDevelopmentException)
+                {
+                    issues.Add($"CONTRACT_STATEMENT_RESTRICTED:{c.ContractNumber}");
+                }
             }
-            catch (RealEstateDevelopmentException)
-            {
-                issues.Add($"CONTRACT_STATEMENT_RESTRICTED:{c.ContractNumber}");
-            }
+            if (!saleContracts.HasMore) break;
         }
 
         var rights = await repo.ListAssignedRightsAsync(tenant, entity, developmentId, null, ct);
@@ -381,11 +388,22 @@ public sealed class DevelopmentCostService(
                 ?? throw new RealEstateDevelopmentException("realestate.allocation_run_not_found", 404);
             if (priorRun.PoolId != poolId)
                 throw new RealEstateDevelopmentException("realestate.allocation_prior_pool_mismatch", 409);
+            if (!string.IsNullOrWhiteSpace(driverBasisOverride) && driverBasis != priorRun.DriverBasis)
+                throw new RealEstateDevelopmentException("realestate.allocation_frozen_driver", 409);
+            driverBasis = priorRun.DriverBasis;
         }
 
         var issues = new List<string>();
         var weightedUnits = new List<(Guid UnitId, string UnitCode, decimal Weight)>();
-        foreach (var u in units)
+        if (priorRun is not null)
+        {
+            // Keep original membership and weights even when subsequent units have been added or sold.
+            weightedUnits.AddRange(priorRun.Lines.Select(line => (line.PropertyUnitId, line.UnitCode, line.Weight)));
+            var sold = units.Where(unit => unit.ContractConsideration.HasValue).Select(unit => unit.UnitId).ToHashSet();
+            if (weightedUnits.Any(unit => sold.Contains(unit.UnitId)))
+                issues.Add("SOLD_UNIT_PERIOD_POLICY_REQUIRED");
+        }
+        else foreach (var u in units)
         {
             var weight = driverBasis switch
             {
@@ -432,7 +450,8 @@ public sealed class DevelopmentCostService(
                 residualReceiverIndex = i;
         }
 
-        var priorMap = priorRun?.Lines.ToDictionary(l => l.PropertyUnitId, l => l.FinalAmount)
+        // FinalAmount on a correction is a delta. The rounded target plus residual is cumulative.
+        var priorMap = priorRun?.Lines.ToDictionary(l => l.PropertyUnitId, l => l.RoundedShare + l.ResidualAdjustment)
             ?? new Dictionary<Guid, decimal>();
 
         var finalLines = new List<CostAllocationLineDto>(draftLines.Count);

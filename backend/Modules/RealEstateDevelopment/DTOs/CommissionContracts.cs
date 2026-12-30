@@ -118,6 +118,7 @@ public sealed record RecordCommissionRecoveryRequest(
     decimal RecoveredAmount,
     Guid? OwnerReceiptId,
     string EvidenceReference);
+public sealed record ConfirmCommissionPaymentRequest(Guid PaymentId,string EvidenceReference);
 
 public sealed record CommissionEventDto(
     Guid Id,

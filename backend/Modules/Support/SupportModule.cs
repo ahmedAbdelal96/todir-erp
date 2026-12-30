@@ -14,7 +14,7 @@ namespace Modules.Support;
 
 public static class SupportModuleExtensions
 {
-    public static IServiceCollection AddSupportModule(this IServiceCollection services) { services.AddSingleton<IModuleManifestProvider, SupportModuleManifestProvider>(); services.AddSingleton<SupportRepository>(); services.AddSingleton<SupportOperationalRepository>(); services.AddSingleton<SupportScheduledWorkRepository>(); services.AddSingleton<SupportPortalRepository>(); services.AddSingleton<SupportAnalyticsRepository>(); services.AddSingleton<SupportLegacyImportRepository>(); return services; }
+    public static IServiceCollection AddSupportModule(this IServiceCollection services) { services.AddSingleton<IModuleManifestProvider, SupportModuleManifestProvider>(); services.AddSingleton<SupportRepository>(); services.AddSingleton<SupportOperationalRepository>(); services.AddSingleton<SupportScheduledWorkRepository>(); services.AddSingleton<SupportPortalRepository>(); services.AddSingleton<SupportAnalyticsRepository>(); services.AddSingleton<SupportLegacyImportRepository>(); services.AddSingleton<Shared.Contracts.Support.IRealEstateSupportCaseReader, RealEstateSupportCaseReader>(); return services; }
 
     public static WebApplication MapSupportModule(this WebApplication app)
     {

@@ -29,6 +29,14 @@ public static class RealEstateDevelopmentModuleExtensions
         services.AddSingleton<CommissionService>();
         services.AddSingleton<DevelopmentCostRepository>();
         services.AddSingleton<DevelopmentCostService>();
+        services.AddSingleton<HandoverRepository>();
+        services.AddSingleton<HandoverService>();
+        services.AddSingleton<PortfolioService>();
+        services.AddSingleton<OpeningRepository>();
+        services.AddSingleton<OpeningService>();
+        services.AddSingleton<RealEstateForecastSource>();
+        services.AddSingleton<Shared.Contracts.Banking.IOwnerCashForecastSource>(provider => provider.GetRequiredService<RealEstateForecastSource>());
+        services.AddSingleton<Shared.Contracts.Planning.IPlanningOwnerReconciliationSource>(provider => provider.GetRequiredService<RealEstateForecastSource>());
         services.AddSingleton<IIndustryProfileOwnerSetup>(provider => provider.GetRequiredService<DevelopmentIdentityService>());
         return services;
     }

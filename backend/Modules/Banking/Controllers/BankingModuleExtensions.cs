@@ -216,6 +216,15 @@ public static class BankingModuleExtensions
             await AccessAsync(http, subjects, authorizer, "banking.cash_position.read", legalEntityId, ct) is { } access ? access.Allowed ? Results.Ok((await service.GetCashPositionAsync(access.Tenant, legalEntityId, ct)).Where(item => item.TreasuryAccountId == treasuryAccountId)) : Results.Forbid() : Results.Unauthorized()).RequireModuleRead("banking");
         group.MapGet("/cash-position/by-currency", async (Guid legalEntityId, string currencyCode, HttpContext http, BankingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
             await AccessAsync(http, subjects, authorizer, "banking.cash_position.read", legalEntityId, ct) is { } access ? access.Allowed ? Results.Ok((await service.GetCashPositionAsync(access.Tenant, legalEntityId, ct)).Where(item => item.CurrencyCode.Equals(currencyCode.Trim(), StringComparison.OrdinalIgnoreCase))) : Results.Forbid() : Results.Unauthorized()).RequireModuleRead("banking");
+        group.MapGet("/cash-forecast/owner-sources", async (Guid legalEntityId, DateOnly asOfDate, DateOnly horizonEndDate,
+            HttpContext http, BankingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AccessAsync(http,subjects,authorizer,"banking.cash_forecast.read",legalEntityId,ct);
+            if (access is null) return Results.Unauthorized();
+            if (!access.Allowed) return Results.Forbid();
+            try { return Results.Ok(await service.GetOwnerForecastSourcesAsync(access.Tenant,legalEntityId,asOfDate,horizonEndDate,ct)); }
+            catch (BankingException error) { return Problem(error); }
+        }).RequireModuleRead("banking").Produces<IReadOnlyList<Shared.Contracts.Banking.OwnerCashForecastLine>>();
         group.MapGet("/cash-forecast", async (Guid legalEntityId, DateOnly? asOfDate, int? horizonDays, HttpContext http, BankingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
             await AccessAsync(http, subjects, authorizer, "banking.cash_forecast.read", legalEntityId, ct) is { } access ? access.Allowed ? (await service.GetForecastAsync(access.Tenant, legalEntityId, asOfDate, horizonDays, ct) is { } result ? Results.Ok(result) : Results.NotFound()) : Results.Forbid() : Results.Unauthorized()).RequireModuleRead("banking");
         group.MapGet("/cash-forecast/versions/{versionId:guid}", async (Guid legalEntityId, Guid versionId, HttpContext http, BankingService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>

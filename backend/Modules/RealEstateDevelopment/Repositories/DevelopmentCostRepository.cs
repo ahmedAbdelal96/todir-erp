@@ -167,7 +167,7 @@ public sealed class DevelopmentCostRepository(NpgsqlDataSource db)
                 if (input.CorrectionOfId.HasValue)
                 {
                     const string lockPriorSql = """
-                        SELECT source_fact_id, state
+                        SELECT source_fact_id, state, development_id, pool_id, target_unit_id
                         FROM business_real_estate.cost_source_attribution
                         WHERE id = @cid FOR UPDATE;
                         """;
@@ -178,14 +178,27 @@ public sealed class DevelopmentCostRepository(NpgsqlDataSource db)
                         throw new RealEstateDevelopmentException("realestate.cost_attribution_not_found", 404);
                     if (pr.GetGuid(0) != input.SourceFactId)
                         throw new RealEstateDevelopmentException("realestate.cost_correction_source_mismatch", 409);
+                    if (pr.GetGuid(2) != input.DevelopmentId ||
+                        (pr.IsDBNull(3) ? (Guid?)null : pr.GetGuid(3)) != input.PoolId ||
+                        (pr.IsDBNull(4) ? (Guid?)null : pr.GetGuid(4)) != input.TargetUnitId)
+                        throw new RealEstateDevelopmentException("realestate.cost_correction_scope_mismatch", 409);
                     if (pr.GetString(1) != "Active")
                         throw new RealEstateDevelopmentException("realestate.cost_attribution_already_reversed", 409);
                     await pr.CloseAsync();
+                    if (input.TargetUnitId is Guid unit)
+                        await EnsureUnsoldAsync(conn, tx, [unit], ct);
 
                     const string revSql = "UPDATE business_real_estate.cost_source_attribution SET state = 'Reversed' WHERE id = @cid;";
                     await using var revCmd = new NpgsqlCommand(revSql, conn, tx);
                     revCmd.Parameters.AddWithValue("cid", input.CorrectionOfId.Value);
                     await revCmd.ExecuteNonQueryAsync(ct);
+                }
+
+                if (input.PoolId is Guid poolId)
+                {
+                    await using var poolLock = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtext(@k));", conn, tx);
+                    poolLock.Parameters.AddWithValue("k", $"re-alloc:{tenant.Value:N}:{entity:N}:{poolId:N}");
+                    await poolLock.ExecuteNonQueryAsync(ct);
                 }
 
                 const string sumSql = """
@@ -284,6 +297,19 @@ public sealed class DevelopmentCostRepository(NpgsqlDataSource db)
             return list.SingleOrDefault();
         }, ct);
 
+    private static async Task EnsureUnsoldAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid[] units, CancellationToken ct)
+    {
+        await using var check = new NpgsqlCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM business_real_estate.sale_contract sc
+                JOIN business_real_estate.property_right pr ON pr.id = sc.property_right_id
+                WHERE pr.unit_id = ANY(@units) AND sc.state <> 'Cancelled')
+            """, conn, tx);
+        check.Parameters.AddWithValue("units", units);
+        if ((bool)(await check.ExecuteScalarAsync(ct))!)
+            throw new RealEstateDevelopmentException("realestate.sold_unit_period_policy_required", 409);
+    }
+
     public async Task<CostAllocationRunDto> CommitAllocationRunAsync(
         TenantId tenant,
         Guid entity,
@@ -306,8 +332,38 @@ public sealed class DevelopmentCostRepository(NpgsqlDataSource db)
                 findCmd.Parameters.AddWithValue("op", operationKey);
                 var existingObj = await findCmd.ExecuteScalarAsync(ct);
                 if (existingObj is Guid existingId)
-                    return (await ReadAllocationRunsAsync(conn, tx, null, null, existingId, ct)).Single();
+                {
+                    var existing = (await ReadAllocationRunsAsync(conn, tx, null, null, existingId, ct)).Single();
+                    if (existing.PoolId != preview.PoolId || existing.PriorRunId != preview.PriorRunId ||
+                        existing.RunNumber != runNumber || existing.DriverBasis != preview.DriverBasis ||
+                        existing.PolicyReference != preview.PolicyReference)
+                        throw new RealEstateDevelopmentException("realestate.allocation_idempotency_conflict", 409);
+                    return existing;
+                }
             }
+
+            // A retry of an already committed correction survives a later sale.
+            if (preview.Issues.Count > 0 || preview.Lines.Count == 0)
+                throw new RealEstateDevelopmentException("realestate.allocation_not_executable", 409);
+            await using (var check = new NpgsqlCommand("""
+                SELECT (SELECT id FROM business_real_estate.cost_allocation_run
+                        WHERE pool_id = @pool ORDER BY created_at DESC, id DESC LIMIT 1),
+                       COALESCE(SUM(attributed_amount), 0)
+                FROM business_real_estate.cost_source_attribution
+                WHERE pool_id = @pool AND state = 'Active'
+                """, conn, tx))
+            {
+                check.Parameters.AddWithValue("pool", preview.PoolId);
+                await using var reader = await check.ExecuteReaderAsync(ct);
+                await reader.ReadAsync(ct);
+                Guid? latest = reader.IsDBNull(0) ? null : reader.GetGuid(0);
+                if (latest != preview.PriorRunId || reader.GetDecimal(1) != preview.EligibleAmount)
+                    throw new RealEstateDevelopmentException("realestate.allocation_source_changed", 409);
+                if (preview.AllocatedAmount == 0m)
+                    throw new RealEstateDevelopmentException("realestate.allocation_no_change", 409);
+            }
+            if (preview.IsCorrection)
+                await EnsureUnsoldAsync(conn, tx, preview.Lines.Select(line => line.PropertyUnitId).ToArray(), ct);
 
             var runId = Guid.CreateVersion7();
             const string insRunSql = """

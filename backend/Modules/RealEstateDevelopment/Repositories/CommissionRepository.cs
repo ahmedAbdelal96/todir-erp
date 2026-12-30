@@ -336,7 +336,6 @@ public sealed class CommissionRepository(NpgsqlDataSource db)
             var existingEvent = await FindEntitlementIdByOperationKeyAsync(conn, tx, operationKey, ct);
             if (existingEvent.HasValue)
                 return (await ReadEntitlementsAsync(conn, tx, null, existingEvent.Value, ct)).Single();
-
             const string lockSql = """
                 SELECT stage_code, earned_amount, currency_code, payable_amount, paid_amount
                 FROM business_real_estate.commission_entitlement
@@ -503,6 +502,58 @@ public sealed class CommissionRepository(NpgsqlDataSource db)
             return (await ReadEntitlementsAsync(conn, tx, null, entitlementId, ct)).Single();
         }, ct);
 
+    public async Task<CommissionEntitlementDto> RecordPaidAsync(TenantId tenant,Guid entity,Guid entitlementId,
+        Guid actor,string operationKey,decimal amount,Guid paymentId,string evidenceReference,CancellationToken ct) =>
+        await ScopedAsync(tenant,entity,async(conn,tx) =>
+        {
+            await using (var ownerLock = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended(@identity,0))",conn,tx))
+            {
+                ownerLock.Parameters.AddWithValue("identity",$"{tenant.Value:D}:{entity:D}:commission-paid:{paymentId:D}");
+                await ownerLock.ExecuteNonQueryAsync(ct);
+            }
+            await using var lockRow = new NpgsqlCommand("""
+                SELECT payable_amount,paid_amount,currency_code FROM business_real_estate.commission_entitlement
+                WHERE tenant_id=@tenant AND legal_entity_id=@entity AND id=@id FOR UPDATE
+                """,conn,tx);
+            lockRow.Parameters.AddWithValue("tenant",tenant.Value);
+            lockRow.Parameters.AddWithValue("entity",entity);
+            lockRow.Parameters.AddWithValue("id",entitlementId);
+            await using var reader = await lockRow.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                throw new RealEstateDevelopmentException("realestate.commission_entitlement_not_found",404);
+            var payable = reader.GetDecimal(0);
+            var paid = reader.GetDecimal(1);
+            var currency = reader.GetString(2);
+            await reader.CloseAsync();
+            if (await IsReplayAsync(conn,tx,operationKey,amount,paymentId.ToString("D"),evidenceReference,ct))
+                return (await ReadEntitlementsAsync(conn,tx,null,entitlementId,ct)).Single();
+            if (amount <= 0 || paid + amount > payable)
+                throw new RealEstateDevelopmentException("realestate.commission_payment_mismatch",409);
+            await using var duplicate = new NpgsqlCommand("""
+                SELECT EXISTS(SELECT 1 FROM business_real_estate.commission_event
+                    WHERE tenant_id=@tenant AND legal_entity_id=@entity AND event_kind='Settled'
+                      AND owner_module='payments' AND owner_reference=@payment)
+                """,conn,tx);
+            duplicate.Parameters.AddWithValue("tenant",tenant.Value);
+            duplicate.Parameters.AddWithValue("entity",entity);
+            duplicate.Parameters.AddWithValue("payment",paymentId.ToString("D"));
+            if ((bool)(await duplicate.ExecuteScalarAsync(ct))!)
+                throw new RealEstateDevelopmentException("realestate.commission_payment_already_used",409);
+            await using var update = new NpgsqlCommand("""
+                UPDATE business_real_estate.commission_entitlement SET paid_amount=paid_amount+@amount,
+                    version=version+1,updated_at=clock_timestamp()
+                WHERE tenant_id=@tenant AND legal_entity_id=@entity AND id=@id
+                """,conn,tx);
+            update.Parameters.AddWithValue("amount",amount);
+            update.Parameters.AddWithValue("tenant",tenant.Value);
+            update.Parameters.AddWithValue("entity",entity);
+            update.Parameters.AddWithValue("id",entitlementId);
+            await update.ExecuteNonQueryAsync(ct);
+            await InsertEventAsync(conn,tx,tenant,entity,entitlementId,"Settled",amount,currency,"payments",
+                paymentId.ToString("D"),operationKey,evidenceReference,actor,ct);
+            return (await ReadEntitlementsAsync(conn,tx,null,entitlementId,ct)).Single();
+        },ct);
+
     public async Task<CommissionEntitlementDto> RecordRecoveryAsync(
         TenantId tenant,
         Guid entity,
@@ -516,10 +567,14 @@ public sealed class CommissionRepository(NpgsqlDataSource db)
         CancellationToken ct) =>
         await ScopedAsync(tenant, entity, async (conn, tx) =>
         {
-            var existingEvent = await FindEntitlementIdByOperationKeyAsync(conn, tx, operationKey, ct);
-            if (existingEvent.HasValue)
-                return (await ReadEntitlementsAsync(conn, tx, null, existingEvent.Value, ct)).Single();
-
+            if (ownerModule == "payments" && !string.IsNullOrWhiteSpace(ownerReference))
+            {
+                await using var ownerLock = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended(@identity,0))",conn,tx);
+                ownerLock.Parameters.AddWithValue("identity",$"{tenant.Value:D}:{entity:D}:commission-recovered:{ownerReference}");
+                await ownerLock.ExecuteNonQueryAsync(ct);
+            }
+            if (ownerModule != "payments" || string.IsNullOrWhiteSpace(ownerReference))
+                throw new RealEstateDevelopmentException("realestate.owner_receipt_required",409);
             const string lockSql = "SELECT recoverable_amount, recovered_amount, stage_code, currency_code FROM business_real_estate.commission_entitlement WHERE id = @id FOR UPDATE;";
             decimal recoverableAmount, currentRecovered;
             string currentStage, currency;
@@ -533,6 +588,22 @@ public sealed class CommissionRepository(NpgsqlDataSource db)
                 currentRecovered = r.GetDecimal(1);
                 currentStage = r.GetString(2);
                 currency = r.GetString(3);
+            }
+
+            // The row lock serializes retries and receipt reuse checks for this entitlement.
+            if (await IsReplayAsync(conn,tx,operationKey,recoveredAmount,ownerReference,evidenceReference,ct))
+                return (await ReadEntitlementsAsync(conn,tx,null,entitlementId,ct)).Single();
+            await using (var duplicate = new NpgsqlCommand("""
+                SELECT EXISTS(SELECT 1 FROM business_real_estate.commission_event
+                    WHERE tenant_id=@tenant AND legal_entity_id=@entity AND event_kind='Recovered'
+                      AND owner_module='payments' AND owner_reference=@reference)
+                """,conn,tx))
+            {
+                duplicate.Parameters.AddWithValue("tenant",tenant.Value);
+                duplicate.Parameters.AddWithValue("entity",entity);
+                duplicate.Parameters.AddWithValue("reference",ownerReference);
+                if ((bool)(await duplicate.ExecuteScalarAsync(ct))!)
+                    throw new RealEstateDevelopmentException("realestate.owner_receipt_already_used",409);
             }
 
             if (recoveredAmount <= 0m || currentRecovered + recoveredAmount > recoverableAmount)
@@ -769,6 +840,23 @@ public sealed class CommissionRepository(NpgsqlDataSource db)
             result.Add(item with { Events = events });
         }
         return result;
+    }
+
+    private static async Task<bool> IsReplayAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string key,
+        decimal amount, string reference, string evidence, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT amount_delta = $2 AND owner_reference = $3 AND evidence_reference = $4
+            FROM business_real_estate.commission_event WHERE operation_key = $1
+            """, conn, tx);
+        command.Parameters.AddWithValue(key);
+        command.Parameters.AddWithValue(amount);
+        command.Parameters.AddWithValue(reference);
+        command.Parameters.AddWithValue(evidence);
+        var result = await command.ExecuteScalarAsync(ct);
+        if (result is null) return false;
+        if (result is not true) throw new RealEstateDevelopmentException("realestate.idempotency_conflict", 409);
+        return true;
     }
 
     private static async Task<Guid?> FindEntitlementIdByOperationKeyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string operationKey, CancellationToken ct)
