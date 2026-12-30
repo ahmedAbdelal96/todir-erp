@@ -112,7 +112,8 @@ export function ContractAssignmentPage(): React.JSX.Element {
       summaryItems={[
         { label: t("fields.originalConsideration"), value: <RealEstateMoney amount={contract.totalConsideration} currencyCode={contract.currencyCode} /> },
         { label: t("fields.newBuyer"), value: preview?.proposedBuyerName ?? "—" },
-        { label: t("fields.privateConsideration"), value: privateConsideration ? <RealEstateMoney amount={Number(privateConsideration) || 0} currencyCode={contract.currencyCode} /> : "—" }
+        { label: t("fields.privateConsideration"), value: privateConsideration ? <RealEstateMoney amount={Number(privateConsideration) || 0} currencyCode={contract.currencyCode} /> : "—" },
+        { label: t("fields.legalEffectiveness"), value: t("fields.legalStatusPending") }
       ]}
       metadataSection={
         <div className={styles.stack}>
@@ -136,7 +137,7 @@ export function ContractAssignmentPage(): React.JSX.Element {
               ]}
             />
             <TextField label={t("fields.privateConsideration")} value={privateConsideration} onChange={v => { setPrivateConsideration(v); setPreview(null); }} inputDir="ltr" />
-            <TextField label={t("fields.effectiveOn")} type="date" value={effectiveOn} onChange={v => { setEffectiveOn(v); setPreview(null); }} inputDir="ltr" />
+            <TextField label={t("fields.proposalEffectiveOn")} type="date" value={effectiveOn} onChange={v => { setEffectiveOn(v); setPreview(null); }} inputDir="ltr" />
             <TextField label={t("fields.authorityReference")} value={authorityReference} onChange={v => { setAuthorityReference(v); setPreview(null); }} />
             <TextField label={t("fields.evidenceReference")} value={evidenceReference} onChange={v => { setEvidenceReference(v); setPreview(null); }} />
             <TextField label={t("fields.reason")} value={reason} onChange={v => { setReason(v); setPreview(null); }} isRequired />

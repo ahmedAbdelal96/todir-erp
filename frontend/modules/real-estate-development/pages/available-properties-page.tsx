@@ -129,7 +129,7 @@ export function AvailablePropertiesPage(): React.JSX.Element {
           ) : (
             <>
               <div className={`${styles.tableWrap} ${styles.desktopOnly}`}>
-                <Table>
+                <Table layout="auto">
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("fields.unitCode")}</TableHead>

@@ -28,6 +28,9 @@ export const en = {
     allDevelopments: "All developments",
     allUnitTypes: "All property types",
     allStatuses: "All statuses",
+    allCustomers: "All customers",
+    allUnits: "All properties",
+    allComponents: "All components",
     toggleFilters: "Filters"
   },
   actions: {
@@ -105,7 +108,9 @@ export const en = {
     removeRow: "Remove Row",
     addParty: "Add Contract Party",
     inspect: "Inspect",
-    confirmAction: "Confirm Action"
+    confirmAction: "Confirm Action",
+    newAllocation: "New Allocation",
+    confirmReversal: "Confirm Reversal"
   },
   fields: {
     development: "Development",
@@ -262,7 +267,16 @@ export const en = {
     legalEffectState: "Legal Effect",
     financeEffectState: "Finance Effect",
     possessionState: "Possession State",
-    bulkUnitsLines: "Units (unitCode, unitType, purpose, area, evidenceRef — one per line)"
+    bulkUnitsLines: "Units (unitCode, unitType, purpose, area, evidenceRef — one per line)",
+    remainingAfterAllocation: "Remaining After Allocation",
+    proposalEffectiveOn: "Proposal Effective Date",
+    legalEffectiveness: "Authorized Legal Effectiveness",
+    legalStatusPending: "Pending Authorized Legal Execution",
+    chequeReference: "Cheque Reference / Last 4",
+    bankReconciliation: "Bank Evidence Reconciliation",
+    obligationCoverage: "Obligation Coverage",
+    cancellationHistory: "Cancellation and Refund History",
+    protectionStatus: "Protection Status"
   },
   enums: {
     unitType: {
@@ -491,6 +505,13 @@ export const en = {
       Release: "Property Release Review",
       Refund: "Refund Request"
     },
+    amendmentState: {
+      PendingReview: "Pending Specialist Review",
+      Restricted: "Restricted",
+      CommercialRevision: "Commercial Revision",
+      ReconciliationRequired: "Reconciliation Required",
+      Recorded: "Recorded"
+    },
     refundState: {
       Requested: "Requested",
       PaymentPending: "Payment Pending",
@@ -522,6 +543,13 @@ export const en = {
     refundGateNotice: "A refund request records review intent only and is neither authorization to pay nor a completed payout. Actual payouts occur strictly through Payments after eligibility verification.",
     paymentRecoveryNotice: "If a receipt was created but allocation failed, do not recreate the receipt — retry allocation on the existing receipt.",
     batchResultSummary: "Accepted {{accepted}} of {{total}} (Rejected: {{rejected}}, Unknown: {{unknown}})",
+    emptyInstruments: "No matching cheques found.",
+    emptyAmendments: "No amendment or cancellation records yet.",
+    unverifiedBalance: "Unverified",
+    protectedRow: "Protected / Issued",
+    eligibleRow: "Eligible",
+    persistedAllocationResult: "Recorded allocation batch",
+    selectCustomerForCheques: "Select a customer to view registered cheques or register a new cheque batch.",
     emptyUnits: "No properties match your current filters.",
     emptyDevelopments: "No real estate developments are registered for this legal entity.",
     emptyPriceLists: "No price lists have been created yet.",

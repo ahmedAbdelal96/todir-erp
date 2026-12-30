@@ -127,7 +127,7 @@ export function ContractSwapPage(): React.JSX.Element {
             />
             <TextField label={t("fields.replacementPrice")} value={replacementPrice} onChange={v => { setReplacementPrice(v); setPreview(null); }} inputDir="ltr" />
             <TextField label={t("fields.proposedCarry")} value={proposedCarry} onChange={v => { setProposedCarry(v); setPreview(null); }} inputDir="ltr" />
-            <TextField label={t("fields.effectiveOn")} type="date" value={effectiveOn} onChange={v => { setEffectiveOn(v); setPreview(null); }} inputDir="ltr" />
+            <TextField label={t("fields.proposalEffectiveOn")} type="date" value={effectiveOn} onChange={v => { setEffectiveOn(v); setPreview(null); }} inputDir="ltr" />
             <TextField label={t("fields.authorityReference")} value={authorityReference} onChange={v => { setAuthorityReference(v); setPreview(null); }} />
             <TextField label={t("fields.evidenceReference")} value={evidenceReference} onChange={v => { setEvidenceReference(v); setPreview(null); }} />
             <TextField label={t("fields.reason")} value={reason} onChange={v => { setReason(v); setPreview(null); }} isRequired />
@@ -154,7 +154,7 @@ export function ContractSwapPage(): React.JSX.Element {
                     <TableCell><RealEstateDate value={h.preview.terms.effectiveOn} /></TableCell>
                     <TableCell><RealEstateMoney amount={h.preview.priceDifference ?? null} currencyCode={h.preview.currency} /></TableCell>
                     <TableCell>{h.preview.terms.reason}</TableCell>
-                    <TableCell>{h.preview.state}</TableCell>
+                    <TableCell>{t(`enums.amendmentState.${h.preview.state}` as never, { defaultValue: h.preview.state })}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

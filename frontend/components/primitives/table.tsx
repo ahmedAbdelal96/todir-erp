@@ -5,6 +5,7 @@ export interface TableProps extends HTMLAttributes<HTMLTableElement> {
   readonly density?: "comfortable" | "compact" | undefined;
   readonly isStriped?: boolean | undefined;
   readonly isBordered?: boolean | undefined;
+  readonly layout?: "fixed" | "auto" | undefined;
   readonly children: ReactNode;
 }
 
@@ -12,7 +13,9 @@ export function Table({
   density = "comfortable",
   isStriped = false,
   isBordered = true,
+  layout = "fixed",
   className,
+  style,
   children,
   ...props
 }: TableProps): React.JSX.Element {
@@ -30,12 +33,14 @@ export function Table({
       <table
         className={clsx("ui-table", `ui-table--${density}`, { "ui-table--striped": isStriped }, className)}
         style={{
-          width: "100%",
-          tableLayout: "fixed",
+          width: layout === "auto" ? "max-content" : "100%",
+          minWidth: layout === "auto" ? "100%" : undefined,
+          tableLayout: layout,
           borderCollapse: "collapse",
           fontSize: density === "compact" ? "0.8125rem" : "0.875rem",
           textAlign: "start",
-          color: "var(--color-content-primary)"
+          color: "var(--color-content-primary)",
+          ...style
         }}
         {...props}
       >

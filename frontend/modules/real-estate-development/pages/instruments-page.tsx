@@ -263,14 +263,8 @@ export function InstrumentsPage(): React.JSX.Element {
               <Select
                 label={t("fields.customer")}
                 selectedKey={selectedPartyId || null}
-                onSelectionChange={k => setSelectedPartyId(String(k ?? ""))}
+                onSelectionChange={k => { setSelectedPartyId(String(k ?? "")); setActiveSeriesId(""); }}
                 options={(parties?.items ?? []).map(p => ({ id: p.id, label: p.displayName }))}
-              />
-              <TextField
-                label={t("fields.seriesId")}
-                value={activeSeriesId}
-                onChange={setActiveSeriesId}
-                inputDir="ltr"
               />
             </div>
           </div>
@@ -278,34 +272,45 @@ export function InstrumentsPage(): React.JSX.Element {
       >
         <div className={styles.stack}>
           <Alert variant="warning">{t("messages.chequePaperOnlyNotice")}</Alert>
+          {!selectedPartyId && <Alert variant="info">{t("messages.selectCustomerForCheques")}</Alert>}
 
           <Surface title={t("tasks.instruments")} padding="none">
             <div className={styles.tableWrap}>
-              <Table>
+              <Table layout="auto">
                 <TableHeader>
                   <TableRow>
+                    <TableHead>{t("fields.chequeReference")}</TableHead>
+                    <TableHead>{t("fields.customer")}</TableHead>
                     <TableHead>{t("fields.chequeMaturity")}</TableHead>
                     <TableHead>{t("fields.amount")}</TableHead>
+                    <TableHead>{t("fields.obligationCoverage")}</TableHead>
                     <TableHead>{t("fields.state")}</TableHead>
                     <TableHead>{t("actions.inspect")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {(customerSources?.instruments ?? []).length === 0 ? (
-                    <TableRow><TableCell colSpan={4}>{t("messages.emptyContracts")}</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={7}>{t("messages.emptyInstruments")}</TableCell></TableRow>
                   ) : (
-                    (customerSources?.instruments ?? []).map(ins => (
-                      <TableRow key={`${ins.seriesId}-${ins.version}`} onClick={() => setActiveSeriesId(ins.seriesId)} style={{ cursor: "pointer" }}>
-                        <TableCell><RealEstateDate value={ins.maturity} /></TableCell>
-                        <TableCell><RealEstateMoney amount={ins.amount} currencyCode={ins.currency} /></TableCell>
-                        <TableCell><InstrumentBadge status={ins.state} /></TableCell>
-                        <TableCell>
-                          <Button variant="secondary" size="small" onPress={() => setActiveSeriesId(ins.seriesId)}>
-                            {t("actions.viewDetails")}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    (customerSources?.instruments ?? []).map((ins, idx) => {
+                      const covered = (ins.allocations ?? []).reduce((acc, a) => acc + a.amount, 0);
+                      const partyLabel = parties?.items.find(p => p.id === selectedPartyId)?.displayName ?? "—";
+                      return (
+                        <TableRow key={`${ins.seriesId}-${ins.version}`} onClick={() => setActiveSeriesId(ins.seriesId)} style={{ cursor: "pointer" }}>
+                          <TableCell><BidiText>{ins.instrumentId.slice(-6).toUpperCase()}</BidiText></TableCell>
+                          <TableCell>{partyLabel}</TableCell>
+                          <TableCell><RealEstateDate value={ins.maturity} /></TableCell>
+                          <TableCell><RealEstateMoney amount={ins.amount} currencyCode={ins.currency} /></TableCell>
+                          <TableCell>{covered > 0 ? <RealEstateMoney amount={covered} currencyCode={ins.currency} /> : "—"}</TableCell>
+                          <TableCell><InstrumentBadge status={ins.state} /></TableCell>
+                          <TableCell>
+                            <Button variant="secondary" size="small" onPress={() => setActiveSeriesId(ins.seriesId)}>
+                              {t("actions.viewDetails")}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   )}
                 </TableBody>
               </Table>

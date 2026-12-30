@@ -92,6 +92,7 @@ export function ContractCollectPage(): React.JSX.Element {
   const [pendingApplyKey, setPendingApplyKey] = useState<string>(() => generateKey());
   const [applyError, setApplyError] = useState<string | null>(null);
   const [applySuccess, setApplySuccess] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<{ batchId: string; totalApplied: number; linesCount: number; alreadyApplied: boolean } | null>(null);
 
   // Link Issued Obligation Dialog
   const [linkOpen, setLinkOpen] = useState(false);
@@ -157,7 +158,15 @@ export function ContractCollectPage(): React.JSX.Element {
         key: pendingApplyKey
       });
       setPendingApplyKey(generateKey());
-      setApplySuccess(res.alreadyApplied ? t("messages.savedSuccess") : t("messages.savedSuccess"));
+      const appliedSum = parsedLines.reduce((acc, x) => acc + x.amount, 0);
+      setLastResult({
+        batchId: res.batchId,
+        totalApplied: appliedSum,
+        linesCount: parsedLines.length,
+        alreadyApplied: Boolean(res.alreadyApplied)
+      });
+      setLines([{ contractId: contract?.id ?? id, revision: contract?.revision ?? 1, sequence: initialSeq, amount: "" }]);
+      setApplySuccess(t("messages.savedSuccess"));
       setSelectedReservationId("");
       await Promise.all([refetchPositions(), refetchHolds(), refetchSources(), refetchPayments()]);
     } catch (e) {
@@ -286,15 +295,20 @@ export function ContractCollectPage(): React.JSX.Element {
               <Select
                 label={t("fields.paymentReceipt")}
                 selectedKey={selectedPaymentId || null}
-                onSelectionChange={k => setSelectedPaymentId(String(k ?? ""))}
+                onSelectionChange={k => { setSelectedPaymentId(String(k ?? "")); setLastResult(null); }}
                 options={[
-                  ...eligibleCredits.map(c => ({
-                    id: c.paymentId!,
-                    label: `${c.sourceReference} — ${c.available ?? 0} ${c.currency}`
-                  })),
+                  ...eligibleCredits.map(c => {
+                    const pRec = completedPayments.find(p => p.id === c.paymentId);
+                    const receiptNo = pRec?.number ?? c.sourceReference;
+                    const datePart = pRec?.paymentDate ? ` · ${pRec.paymentDate}` : "";
+                    return {
+                      id: c.paymentId!,
+                      label: `${receiptNo}${datePart} — ${c.original} ${c.currency} (${t("fields.availableAmount")}: ${c.available ?? 0})`
+                    };
+                  }),
                   ...completedPayments
                     .filter(p => !eligibleCredits.some(c => c.paymentId === p.id))
-                    .map(p => ({ id: p.id, label: `${p.number} — ${p.amount} ${p.currencyCode}` }))
+                    .map(p => ({ id: p.id, label: `${p.number} · ${p.paymentDate} — ${p.amount} ${p.currencyCode}` }))
                 ]}
               />
               <TextField label={t("fields.applicationDate")} type="date" value={applicationDate} onChange={setApplicationDate} inputDir="ltr" />
@@ -319,6 +333,47 @@ export function ContractCollectPage(): React.JSX.Element {
         }
         linesSection={
           <div className={styles.stack}>
+            <div className={styles.summaryStrip}>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.receivedAmount")}</span>
+                <span className={styles.summaryValue}><RealEstateMoney amount={selectedCredit?.original ?? null} currencyCode={contract.currencyCode} /></span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.allocatedAmount")}</span>
+                <span className={styles.summaryValue}><RealEstateMoney amount={totalAllocatedInput} currencyCode={contract.currencyCode} /></span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.reservedAmount")}</span>
+                <span className={styles.summaryValue}><RealEstateMoney amount={selectedCredit?.reserved ?? null} currencyCode={contract.currencyCode} /></span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.availableAmount")}</span>
+                <span className={styles.summaryValue}><RealEstateMoney amount={selectedCredit?.available ?? null} currencyCode={contract.currencyCode} /></span>
+              </div>
+              <div className={styles.summaryItem}>
+                <span className={styles.summaryLabel}>{t("fields.remainingAfterAllocation")}</span>
+                <span className={styles.summaryValue}>
+                  <RealEstateMoney
+                    amount={selectedCredit?.available !== undefined && selectedCredit?.available !== null ? Math.max(0, selectedCredit.available - totalAllocatedInput) : null}
+                    currencyCode={contract.currencyCode}
+                  />
+                </span>
+              </div>
+            </div>
+
+            {lastResult && (
+              <Alert variant="success">
+                <div className={styles.rowBetween}>
+                  <span>
+                    {t("messages.persistedAllocationResult")}: <RealEstateMoney amount={lastResult.totalApplied} currencyCode={contract.currencyCode} /> ({lastResult.linesCount})
+                  </span>
+                  <Button variant="secondary" size="small" onPress={() => setLastResult(null)}>
+                    {t("actions.newAllocation")}
+                  </Button>
+                </div>
+              </Alert>
+            )}
+
             <Surface title={t("actions.applyReceipt")} padding="normal">
               <div className={styles.stack}>
                 <div className={styles.row}>

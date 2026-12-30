@@ -28,6 +28,9 @@ export const ar = {
     allDevelopments: "كل المشروعات",
     allUnitTypes: "كل أنواع الوحدات",
     allStatuses: "كل الحالات",
+    allCustomers: "كل العملاء",
+    allUnits: "كل الوحدات",
+    allComponents: "كل البنود",
     toggleFilters: "تصفية النتائج"
   },
   actions: {
@@ -105,7 +108,9 @@ export const ar = {
     removeRow: "حذف الصف",
     addParty: "إضافة طرف متعاقد",
     inspect: "معاينة التفاصيل",
-    confirmAction: "تأكيد الإجراء"
+    confirmAction: "تأكيد الإجراء",
+    newAllocation: "بدء توزيع جديد",
+    confirmReversal: "تأكيد عكس التوزيع"
   },
   fields: {
     development: "المشروع العقاري",
@@ -262,7 +267,16 @@ export const ar = {
     legalEffectState: "الأثر القانوني",
     financeEffectState: "الأثر المالي",
     possessionState: "حالة الاستلام",
-    bulkUnitsLines: "بيانات الوحدات (كود الوحدة، النوع، الغرض، المساحة، مرجع المستند — سطر لكل وحدة)"
+    bulkUnitsLines: "بيانات الوحدات (كود الوحدة، النوع، الغرض، المساحة، مرجع المستند — سطر لكل وحدة)",
+    remainingAfterAllocation: "المتبقي بعد التوزيع",
+    proposalEffectiveOn: "تاريخ سريان المقترح",
+    legalEffectiveness: "السريان القانوني المعتمد",
+    legalStatusPending: "معلق لحين التفعيل القانوني",
+    chequeReference: "مرجع الشيك / آخر 4 أرقام",
+    bankReconciliation: "المطابقة البنكية",
+    obligationCoverage: "تغطية الأقساط",
+    cancellationHistory: "سجل الإلغاء والاسترداد",
+    protectionStatus: "حالة الحماية"
   },
   enums: {
     unitType: {
@@ -491,6 +505,13 @@ export const ar = {
       Release: "مراجعة تحرير الوحدة",
       Refund: "طلب استرداد"
     },
+    amendmentState: {
+      PendingReview: "قيد المراجعة التخصصية",
+      Restricted: "مقيد لحين الاستيفاء",
+      CommercialRevision: "نسخة تجارية معتمدة",
+      ReconciliationRequired: "يتطلب تسوية",
+      Recorded: "موثق"
+    },
     refundState: {
       Requested: "مطلوب",
       PaymentPending: "صرف قيد التنفيذ",
@@ -522,6 +543,13 @@ export const ar = {
     refundGateNotice: "طلب الاسترداد يوثق المراجعة فقط ولا يمثل إذن صرف أو التزاماً مالياً؛ الصرف الفعلي يتم حصراً عبر وحدة المدفوعات بعد التحقق من الأهلية.",
     paymentRecoveryNotice: "في حال نجاح تسجيل الإيصال وتعذر التوزيع، لا تُنشئ إيصالاً جديداً — أعد محاولة التوزيع على الإيصال القائم.",
     batchResultSummary: "مقبول: {{accepted}} من {{total}} (مرفوض: {{rejected}}، غير مؤكد: {{unknown}})",
+    emptyInstruments: "لا توجد شيكات مطابقة للمعايير الحالية.",
+    emptyAmendments: "لا توجد حركات تعديل أو إلغاء مسجلة بعد.",
+    unverifiedBalance: "غير متحقق منه",
+    protectedRow: "محمي / مصدر",
+    eligibleRow: "قابل لإعادة الجدولة",
+    persistedAllocationResult: "تم تسجيل التوزيع بنجاح",
+    selectCustomerForCheques: "اختر العميل لعرض الشيكات المسجلة أو سجّل دفعة شيكات جديدة.",
     emptyUnits: "لا توجد وحدات تطابق معايير البحث الحالية.",
     emptyDevelopments: "لا توجد مشروعات تطوير عقاري مسجلة لهذه الجهة القانونية.",
     emptyPriceLists: "لا توجد قوائم أسعار مسجلة بعد.",

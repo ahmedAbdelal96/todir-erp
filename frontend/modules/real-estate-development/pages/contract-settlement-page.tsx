@@ -132,7 +132,7 @@ export function ContractSettlementPage(): React.JSX.Element {
       linesSection={
         <Surface title={t("tasks.settlement")} padding="none">
           <div className={styles.tableWrap}>
-            <Table>
+            <Table layout="auto">
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("fields.componentCode")}</TableHead>

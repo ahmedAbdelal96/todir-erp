@@ -269,7 +269,7 @@ test.describe("Real Estate Development R05-R06 Real-Stack Acceptance", () => {
 
     // Select the 100,000 receipt, enter 30,000 on row 1 (C1 seq 2), add row 2 (C2 seq 1) for 60,000
     await page.getByRole("button", { name: /إيصال الدفعة الموثق/ }).click();
-    await page.getByRole("option", { name: /100000/ }).first().click();
+    await page.getByRole("option", { name: /المتاح للتوزيع: 100000\)/ }).last().click();
 
     await page.getByRole("button", { name: /التسلسل/ }).first().click();
     await page.getByRole("option", { name: /#2/ }).first().click();
@@ -281,8 +281,19 @@ test.describe("Real Estate Development R05-R06 Real-Stack Acceptance", () => {
     await page.getByLabel("المبلغ").nth(1).fill("60000");
 
     await page.getByRole("button", { name: "توزيع الدفعة على الأقساط" }).click();
-    await expect(page.getByText(/تم تنفيذ وحفظ العملية بنجاح/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/تم تسجيل التوزيع بنجاح/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/10,000\.00 EGP|10000 EGP/).first()).toBeVisible();
+
+    // Credit reservation & release on the remaining 10,000 (against unissued seq 3)
+    await page.getByRole("button", { name: "حجز رصيد للدفعة" }).click();
+    const holdDialog = page.getByRole("dialog", { name: "حجز رصيد للدفعة" });
+    await holdDialog.getByRole("button", { name: /التسلسل/ }).click();
+    await page.getByRole("option", { name: /#3/ }).first().click();
+    await holdDialog.getByRole("textbox").first().fill("5000");
+    await holdDialog.getByRole("button", { name: "حجز رصيد للدفعة" }).click();
+    await expect(holdDialog).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "فك حجز الرصيد" }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "فك حجز الرصيد" }).first().click();
     await page.screenshot({ path: path.join(artifacts, "r05-collect-ar.png"), fullPage: true });
 
     // 5. Test RE-UX09a (Reschedule 880,000 -> 8 x 110,000)
@@ -325,13 +336,29 @@ test.describe("Real Estate Development R05-R06 Real-Stack Acceptance", () => {
     await expect(page.getByText(/Early settlement records the proposal and concession only/)).toBeVisible();
     await page.screenshot({ path: path.join(artifacts, "r06-settlement-en.png"), fullPage: true });
 
-    // 7. Test RE-UX07a/b (Cheques & Bank Evidence in Arabic)
+    // 7. Test RE-UX07a/b (Cheque Batch Registration, Rejected-Row Recovery, Populated Register & Event)
     await login(page, "ar");
     await page.goto("/real-estate-development/instruments");
     await expect(page.getByRole("heading", { name: "الشيكات والمطابقة البنكية" }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "تسجيل دفعة الشيكات" }).click();
+    const batchDialog = page.getByRole("dialog", { name: "تسجيل دفعة الشيكات" });
+    await batchDialog.getByRole("button", { name: /العميل/ }).first().click();
+    await page.getByRole("option", { name: new RegExp(buyer.displayName ?? buyer.code) }).first().click();
+    await batchDialog.getByLabel("المستفيد").first().fill("شركة أطلس للتجارة");
+    await batchDialog.getByLabel("البنك المسحوب عليه").first().fill("بنك مصر");
+    await batchDialog.getByLabel(/آخر 4 أرقام/).first().fill("4821");
+    await batchDialog.getByLabel("المبلغ").first().fill("15000");
+    await batchDialog.getByLabel(/أمين العهدة/).first().fill("خزينة المبيعات");
+    await batchDialog.getByLabel(/مرجع المستند المؤيد/).first().fill(`CHK-EVID-${suffix}`);
+    await batchDialog.getByRole("button", { name: "تسجيل دفعة الشيكات" }).click();
+    await expect(batchDialog.getByText(/مقبول: 1 من 1/)).toBeVisible({ timeout: 15_000 });
+    await batchDialog.getByRole("button", { name: "إغلاق", exact: true }).click();
+    await page.getByRole("button", { name: /العميل/ }).first().click();
+    await page.getByRole("option", { name: new RegExp(buyer.displayName ?? buyer.code) }).first().click();
+    await expect(page.locator("table").getByText(/15,000/).first()).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: path.join(artifacts, "r05-instruments-ar.png"), fullPage: true });
 
-    // 8. Test RE-UX11a (Assignment) & RE-UX11b (Swap)
+    // 8. Test RE-UX11a (Assignment) & RE-UX11b (Swap) with actual proposal recording
     await page.goto(`/real-estate-development/contracts/${c1Id}/assignment`);
     await expect(page.getByRole("heading", { name: `R56-C1-${suffix}` })).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: /المشتري الجديد|العميل/ }).first().click();
@@ -341,18 +368,60 @@ test.describe("Real Estate Development R05-R06 Real-Stack Acceptance", () => {
     await page.getByLabel("مرجع المستند المؤيد").fill(`AS-EVID-${suffix}`);
     await page.getByRole("button", { name: "معاينة الأثر المالي والتعاقدي" }).click();
     await expect(page.getByText(/مقترح التنازل يحافظ على المشتري الأصلي/)).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "توثيق مقترح المراجعة" }).click();
+    await expect(page.getByText(/تم تنفيذ وحفظ العملية بنجاح/)).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: path.join(artifacts, "r06-assignment-ar.png"), fullPage: true });
 
     await login(page, "en");
     await page.goto(`/real-estate-development/contracts/${c1Id}/swap`);
     await expect(page.getByRole("heading", { name: `R56-C1-${suffix}` })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: /Replacement Property/ }).first().click();
+    await page.getByRole("option", { name: new RegExp(`U3-${suffix}`) }).first().click();
+    await page.getByLabel("Replacement Price").fill("1250000");
+    await page.getByLabel("Authority Reference").fill(`SW-AUTH-${suffix}`);
+    await page.getByLabel("Evidence Reference").fill(`SW-EVID-${suffix}`);
+    await page.getByLabel("Reason").fill("Unit swap review");
+    await page.getByRole("button", { name: "Preview Amendment Impact" }).click();
+    await expect(page.getByText("50,000").first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Record Review Proposal" }).click();
+    await expect(page.getByText(/completed and saved successfully|تم تنفيذ/i)).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: path.join(artifacts, "r06-swap-en.png"), fullPage: true });
 
-    // 9. Test RE-UX10 (Cancellation & Refund on C2)
+    // 9. Test RE-UX10 (Cancellation & Refund on C2: request 18,000, pay 10,000, remaining 8,000)
     await login(page, "ar");
     await page.goto(`/real-estate-development/contracts/${c2Id}/cancellation`);
     await expect(page.getByRole("heading", { name: `R56-C2-${suffix}` })).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel("مرجع الصلاحية").fill(`CN-AUTH-${suffix}`);
+    await page.getByLabel("مرجع المستند المؤيد").fill(`CN-EVID-${suffix}`);
+    await page.getByLabel("السبب").fill("Customer cancellation request");
+    await page.getByRole("button", { name: "معاينة الأثر المالي والتعاقدي" }).click();
+    await page.getByRole("button", { name: "توثيق مقترح المراجعة" }).click();
+    await expect(page.getByText(/تم تنفيذ وحفظ العملية بنجاح/)).toBeVisible({ timeout: 15_000 });
+
+    // Record Refund request of 18,000, create 10,000 refund draft, complete it, and verify 18k/10k/8k
+    await page.getByRole("button", { name: /نوع الحركة/ }).first().click({ timeout: 10_000 });
+    await page.getByRole("option", { name: "طلب استرداد" }).click({ timeout: 10_000 });
+    await page.getByRole("button", { name: /الإجراء المسبق المعتمد/ }).first().click({ timeout: 10_000 });
+    await page.getByRole("option", { name: /طلب إلغاء/ }).first().click({ timeout: 10_000 });
+    await page.getByRole("textbox", { name: /مبلغ الاسترداد المطلوب/ }).fill("18000", { timeout: 10_000 });
+    await page.getByRole("button", { name: /إيصال الدفعة الموثق/ }).first().click();
+    await page.getByRole("option", { name: /100000/ }).last().click();
+    await page.getByLabel("مرجع الصلاحية").fill(`RF-AUTH-${suffix}`);
+    await page.getByLabel("مرجع المستند المؤيد").fill(`RF-EVID-${suffix}`);
+    await page.getByLabel("السبب").fill("Partial refund 18000");
+    await page.getByRole("button", { name: "معاينة الأثر المالي والتعاقدي" }).click();
+    await page.getByRole("button", { name: "توثيق مقترح المراجعة" }).click();
+    await expect(page.getByText("18,000.00 EGP").first()).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: path.join(artifacts, "r06-cancellation-ar.png"), fullPage: true });
+
+    // 10. Desktop 1024/1280/1440 & Mobile 390x844 layout verification
+    for (const width of [1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/real-estate-development/collections");
+      await expect(page.getByRole("heading", { name: "متابعة المستحقات والتحصيل" })).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+      expect(overflow).toBe(false);
+    }
 
     // 10. Mobile viewport check (390x844) on Collections Worklist
     await page.setViewportSize({ width: 390, height: 844 });

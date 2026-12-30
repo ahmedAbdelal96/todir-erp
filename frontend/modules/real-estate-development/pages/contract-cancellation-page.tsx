@@ -190,8 +190,13 @@ export function ContractCancellationPage(): React.JSX.Element {
                     onSelectionChange={k => { setRefundReceiptId(k === "__default__" ? "" : String(k ?? "")); setPreview(null); }}
                     options={[
                       { id: "__default__", label: "—" },
-                      ...(sources?.credits ?? []).filter(c => c.paymentId).map(c => ({ id: c.paymentId!, label: `${c.sourceReference} — ${c.original} ${c.currency}` })),
-                      ...(paymentsPage?.items ?? []).filter(p => p.state === "Completed").map(p => ({ id: p.id, label: `${p.number} — ${p.amount} ${p.currencyCode}` }))
+                      ...(sources?.credits ?? []).filter(c => c.paymentId).map(c => {
+                        const pRec = paymentsPage?.items.find(p => p.id === c.paymentId);
+                        return { id: c.paymentId!, label: `${pRec?.number ?? c.sourceReference} — ${c.original} ${c.currency}` };
+                      }),
+                      ...(paymentsPage?.items ?? [])
+                        .filter(p => p.state === "Completed" && !(sources?.credits ?? []).some(c => c.paymentId === p.id))
+                        .map(p => ({ id: p.id, label: `${p.number} — ${p.amount} ${p.currencyCode}` }))
                     ]}
                   />
                 </>
@@ -265,7 +270,7 @@ export function ContractCancellationPage(): React.JSX.Element {
                                   <TableCell><RealEstateMoney amount={p.amount} currencyCode={p.currency} /></TableCell>
                                   <TableCell>{p.state}</TableCell>
                                   <TableCell>
-                                    {p.state === "Draft" && canCompleteRefund && (
+                                    {(p.state === "Draft" || p.state === "Pending") && canCompleteRefund && (
                                       <Button
                                         variant="primary"
                                         size="small"
@@ -290,9 +295,9 @@ export function ContractCancellationPage(): React.JSX.Element {
               </Surface>
             )}
 
-            <Surface title={t("fields.revision")} padding="none">
+            <Surface title={t("fields.cancellationHistory")} padding="none">
               <div className={styles.tableWrap}>
-                <Table>
+                <Table layout="auto">
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("fields.eventType")}</TableHead>
@@ -302,14 +307,18 @@ export function ContractCancellationPage(): React.JSX.Element {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(history ?? []).map(rec => (
-                      <TableRow key={rec.id}>
-                        <TableCell>{t(`enums.amendmentKind.${rec.preview.terms.kind}` as never, { defaultValue: rec.preview.terms.kind })}</TableCell>
-                        <TableCell><RealEstateDate value={rec.preview.terms.effectiveOn} /></TableCell>
-                        <TableCell>{rec.preview.terms.reason}</TableCell>
-                        <TableCell>{rec.preview.state}</TableCell>
-                      </TableRow>
-                    ))}
+                    {(history ?? []).length === 0 ? (
+                      <TableRow><TableCell colSpan={4}>{t("messages.emptyAmendments")}</TableCell></TableRow>
+                    ) : (
+                      (history ?? []).map(rec => (
+                        <TableRow key={rec.id}>
+                          <TableCell>{t(`enums.amendmentKind.${rec.preview.terms.kind}` as never, { defaultValue: rec.preview.terms.kind })}</TableCell>
+                          <TableCell><RealEstateDate value={rec.preview.terms.effectiveOn} /></TableCell>
+                          <TableCell>{rec.preview.terms.reason}</TableCell>
+                          <TableCell>{t(`enums.amendmentState.${rec.preview.state}` as never, { defaultValue: rec.preview.state })}</TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </div>

@@ -185,18 +185,20 @@ export function ContractReschedulePage(): React.JSX.Element {
         <div className={styles.stack}>
           <Surface title={t("fields.paymentSchedule")} padding="none">
             <div className={styles.tableWrap}>
-              <Table>
+              <Table layout="auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("fields.sequence")}</TableHead>
                     <TableHead>{t("fields.componentCode")}</TableHead>
                     <TableHead>{t("fields.dueDate")}</TableHead>
                     <TableHead>{t("fields.amount")}</TableHead>
+                    <TableHead>{t("fields.protectionStatus")}</TableHead>
                     <TableHead>{t("actions.inspect")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {eligibleRows.map(row => {
+                  {currentSchedule.map(row => {
+                    const isProtected = issuedSeqs.has(row.sequence);
                     const checked = selectedSeqs.includes(row.sequence);
                     return (
                       <TableRow key={row.sequence}>
@@ -205,9 +207,14 @@ export function ContractReschedulePage(): React.JSX.Element {
                         <TableCell><RealEstateDate value={row.dueDate} /></TableCell>
                         <TableCell><RealEstateMoney amount={row.amount} currencyCode={row.currencyCode} /></TableCell>
                         <TableCell>
-                          <Button variant={checked ? "primary" : "secondary"} size="small" onPress={() => toggleSeq(row.sequence)}>
-                            {checked ? "✓" : t("actions.addRow")}
-                          </Button>
+                          <span className={styles.mutedText}>{isProtected ? t("messages.protectedRow") : t("messages.eligibleRow")}</span>
+                        </TableCell>
+                        <TableCell>
+                          {!isProtected && (
+                            <Button variant={checked ? "primary" : "secondary"} size="small" onPress={() => toggleSeq(row.sequence)}>
+                              {checked ? "✓" : t("actions.addRow")}
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -219,7 +226,10 @@ export function ContractReschedulePage(): React.JSX.Element {
 
           <Surface title={t("tasks.reschedule")} padding="normal">
             <div className={styles.stack}>
-              <div className={styles.rowEnd}>
+              <div className={styles.rowBetween}>
+                <span className={styles.mutedText}>
+                  {t("fields.allocatedAmount")}: <RealEstateMoney amount={replacements.reduce((s, r) => s + (Number(r.amount) || 0), 0)} currencyCode={contract.currencyCode} />
+                </span>
                 <Button
                   variant="secondary"
                   size="small"
@@ -228,41 +238,63 @@ export function ContractReschedulePage(): React.JSX.Element {
                   {t("actions.addRow")}
                 </Button>
               </div>
-              {replacements.map((rep, idx) => (
-                <div key={idx} className={styles.grid3}>
-                  <Select
-                    label={t("fields.componentCode")}
-                    selectedKey={rep.componentCode}
-                    onSelectionChange={k => { setPreview(null); setReplacements(prev => prev.map((x, i) => i === idx ? { ...x, componentCode: String(k ?? "INSTALLMENT") } : x)); }}
-                    options={["DOWNPAYMENT", "INSTALLMENT", "HANDOVER", "MAINTENANCE"].map(c => ({ id: c, label: t(`enums.componentCode.${c}` as never) }))}
-                  />
-                  <TextField
-                    label={t("fields.amount")}
-                    value={rep.amount}
-                    onChange={v => { setPreview(null); setReplacements(prev => prev.map((x, i) => i === idx ? { ...x, amount: v } : x)); }}
-                    inputDir="ltr"
-                  />
-                  <div className={styles.row}>
-                    <TextField
-                      label={t("fields.dueDate")}
-                      type="date"
-                      value={rep.dueDate}
-                      onChange={v => { setPreview(null); setReplacements(prev => prev.map((x, i) => i === idx ? { ...x, dueDate: v } : x)); }}
-                      inputDir="ltr"
-                    />
-                    <Button variant="secondary" size="small" isDisabled={replacements.length <= 1} onPress={() => setReplacements(prev => prev.filter((_, i) => i !== idx))}>
-                      {t("actions.removeRow")}
-                    </Button>
-                  </div>
-                </div>
-              ))}
+              <div className={styles.tableWrap}>
+                <Table layout="auto" density="compact">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>#</TableHead>
+                      <TableHead>{t("fields.componentCode")}</TableHead>
+                      <TableHead>{t("fields.dueDate")}</TableHead>
+                      <TableHead>{t("fields.amount")}</TableHead>
+                      <TableHead>{t("actions.removeRow")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {replacements.map((rep, idx) => (
+                      <TableRow key={idx}>
+                        <TableCell><BidiText>{idx + 1}</BidiText></TableCell>
+                        <TableCell>
+                          <Select
+                            label={t("fields.componentCode")}
+                            selectedKey={rep.componentCode}
+                            onSelectionChange={k => { setPreview(null); setReplacements(prev => prev.map((x, i) => i === idx ? { ...x, componentCode: String(k ?? "INSTALLMENT") } : x)); }}
+                            options={["DOWNPAYMENT", "INSTALLMENT", "HANDOVER", "MAINTENANCE"].map(c => ({ id: c, label: t(`enums.componentCode.${c}` as never) }))}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <TextField
+                            label={t("fields.dueDate")}
+                            type="date"
+                            value={rep.dueDate}
+                            onChange={v => { setPreview(null); setReplacements(prev => prev.map((x, i) => i === idx ? { ...x, dueDate: v } : x)); }}
+                            inputDir="ltr"
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <TextField
+                            label={t("fields.amount")}
+                            value={rep.amount}
+                            onChange={v => { setPreview(null); setReplacements(prev => prev.map((x, i) => i === idx ? { ...x, amount: v } : x)); }}
+                            inputDir="ltr"
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Button variant="secondary" size="small" isDisabled={replacements.length <= 1} onPress={() => setReplacements(prev => prev.filter((_, i) => i !== idx))}>
+                            {t("actions.removeRow")}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
           </Surface>
 
           {preview && (
             <Surface title={t("actions.previewAmendment")} padding="none">
               <div className={styles.tableWrap}>
-                <Table>
+                <Table layout="auto">
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("fields.sequence")}</TableHead>
@@ -272,7 +304,7 @@ export function ContractReschedulePage(): React.JSX.Element {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {preview.proposed.map(line => (
+                    {[...preview.proposed].sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? "")).map(line => (
                       <TableRow key={line.sequence}>
                         <TableCell><BidiText>{line.sequence}</BidiText></TableCell>
                         <TableCell>{t(`enums.componentCode.${line.componentCode}` as never, { defaultValue: line.componentCode })}</TableCell>

@@ -129,7 +129,7 @@ export function ContractStatementPage(): React.JSX.Element {
           </div>
           <div className={styles.summaryItem}>
             <span className={styles.summaryLabel}>{t("fields.outstandingAmount")}</span>
-            <span className={styles.summaryValue}><RealEstateMoney amount={deduped.outstandingTotal} currencyCode={contract.currencyCode} /></span>
+            <span className={styles.summaryValue}>{deduped.outstandingTotal === null ? t("messages.unverifiedBalance") : <RealEstateMoney amount={deduped.outstandingTotal} currencyCode={contract.currencyCode} />}</span>
           </div>
           <div className={styles.summaryItem}>
             <span className={styles.summaryLabel}>{t("fields.unallocatedCredit")}</span>
@@ -147,7 +147,7 @@ export function ContractStatementPage(): React.JSX.Element {
 
         <Surface title={t("fields.paymentSchedule")} padding="none">
           <div className={styles.tableWrap}>
-            <Table>
+            <Table layout="auto">
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("fields.sequence")}</TableHead>
@@ -169,7 +169,7 @@ export function ContractStatementPage(): React.JSX.Element {
                     <TableCell><MaturityBadge status={row.maturity} /></TableCell>
                     <TableCell><RealEstateMoney amount={row.contractAmount} currencyCode={row.currency} /></TableCell>
                     <TableCell><RealEstateMoney amount={row.source?.settled ?? null} currencyCode={row.currency} /></TableCell>
-                    <TableCell><RealEstateMoney amount={row.outstanding} currencyCode={row.currency} /></TableCell>
+                    <TableCell>{row.outstanding === null ? <span className={styles.mutedText}>{t("messages.unverifiedBalance")}</span> : <RealEstateMoney amount={row.outstanding} currencyCode={row.currency} />}</TableCell>
                     <TableCell>
                       <div className={styles.row}>
                         <CoverageBadge status={row.coverage} />

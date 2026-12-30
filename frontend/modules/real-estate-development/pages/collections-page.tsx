@@ -109,19 +109,19 @@ export function CollectionsPage(): React.JSX.Element {
                 label={t("fields.customer")}
                 selectedKey={buyerId || "__all__"}
                 onSelectionChange={k => { setBuyerId(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-                options={[{ id: "__all__", label: t("filters.allStatuses") }, ...(parties?.items ?? []).map(p => ({ id: p.id, label: p.displayName }))]}
+                options={[{ id: "__all__", label: t("filters.allCustomers") }, ...(parties?.items ?? []).map(p => ({ id: p.id, label: p.displayName }))]}
               />
               <Select
                 label={t("fields.unit")}
                 selectedKey={propertyRightId || "__all__"}
                 onSelectionChange={k => { setPropertyRightId(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-                options={[{ id: "__all__", label: t("filters.allStatuses") }, ...(units?.items ?? []).map(u => ({ id: u.propertyRightId, label: u.unitCode }))]}
+                options={[{ id: "__all__", label: t("filters.allUnits") }, ...(units?.items ?? []).map(u => ({ id: u.propertyRightId, label: u.unitCode }))]}
               />
               <Select
                 label={t("fields.componentCode")}
                 selectedKey={component || "__all__"}
                 onSelectionChange={k => { setComponent(k === "__all__" ? "" : String(k ?? "")); setPage(1); }}
-                options={[{ id: "__all__", label: t("filters.allStatuses") }, ...COMPONENTS.map(c => ({ id: c, label: t(`enums.componentCode.${c}`) }))]}
+                options={[{ id: "__all__", label: t("filters.allComponents") }, ...COMPONENTS.map(c => ({ id: c, label: t(`enums.componentCode.${c}`) }))]}
               />
               <Select
                 label={t("fields.maturity")}
@@ -158,7 +158,7 @@ export function CollectionsPage(): React.JSX.Element {
                   <span className={styles.mutedText}>{t("fields.agingDate")}: <RealEstateDate value={data.agingDate} /></span>
                 </div>
                 <div className={`${styles.tableWrap} ${styles.desktopOnly}`}>
-                  <Table>
+                  <Table layout="auto">
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("fields.contractNumber")}</TableHead>
@@ -192,7 +192,7 @@ export function CollectionsPage(): React.JSX.Element {
                             <TableCell><RealEstateDate value={item.dueDate} /></TableCell>
                             <TableCell><MaturityBadge status={item.maturity} /></TableCell>
                             <TableCell><RealEstateMoney amount={item.contractAmount} currencyCode={item.currency} /></TableCell>
-                            <TableCell><RealEstateMoney amount={item.outstanding} currencyCode={item.currency} /></TableCell>
+                            <TableCell>{item.outstanding === null ? <span className={styles.mutedText}>{t("messages.unverifiedBalance")}</span> : <RealEstateMoney amount={item.outstanding} currencyCode={item.currency} />}</TableCell>
                             <TableCell>{paperTotal > 0 ? <RealEstateMoney amount={paperTotal} currencyCode={item.currency} /> : "—"}</TableCell>
                             <TableCell><CoverageBadge status={item.coverage} /></TableCell>
                             <TableCell>
@@ -230,7 +230,11 @@ export function CollectionsPage(): React.JSX.Element {
                       <div className={styles.mobileCardMeta}>
                         <span>{item.unitCode ?? "—"}</span>
                         <span>{t(`enums.componentCode.${item.component}` as never, { defaultValue: item.component })}</span>
-                        <RealEstateMoney amount={item.outstanding ?? item.contractAmount} currencyCode={item.currency} />
+                        {item.outstanding === null ? (
+                          <span>{t("messages.unverifiedBalance")}</span>
+                        ) : (
+                          <RealEstateMoney amount={item.outstanding} currencyCode={item.currency} />
+                        )}
                       </div>
                       <div className={styles.mobileCardActions}>
                         {canCollect && (
