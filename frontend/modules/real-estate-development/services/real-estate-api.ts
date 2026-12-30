@@ -1,8 +1,15 @@
 import { ApiError, generateKey, httpClient } from "../../../core/api/http-client.ts";
 import type {
   AcquirePropertyClaimRequest,
+  AmendmentPreview,
+  AmendmentReconciliation,
+  AmendmentRecord,
+  AmendmentTerms,
+  ApplyInstallmentReceipt,
   ChangePropertyReleaseRequest,
   CloseInquiryRequest,
+  CollectionPosition,
+  CollectionStatement,
   ConfirmHoldRequest,
   ContractInstallmentsDto,
   CreateHoldRequest,
@@ -19,8 +26,22 @@ import type {
   CreateRealEstateDevelopmentRequest,
   CreateReservationRequest,
   CreateSaleContractRequest,
+  CreditHold,
+  CreditHoldStatus,
   CrmLeadLookupItem,
   CrmOpportunityLookupItem,
+  CustomerCollectionSources,
+  InstrumentBatch,
+  InstrumentBatchResult,
+  InstrumentCommand,
+  InstrumentEvent,
+  InstrumentEvidenceReconciliation,
+  IssuedObligation,
+  PaymentRefundEligibilityView,
+  RecordAmendment,
+  RefundPosition,
+  ScheduleEvent,
+  SubledgerApplicationResult,
   DisputeReservationRequest,
   ExpireHoldsResult,
   InquiryDto,
@@ -271,5 +292,92 @@ export const realEstateApi = {
   },
   listCrmOpportunities(entityId: string, signal?: AbortSignal): Promise<{ items: readonly CrmOpportunityLookupItem[] }> {
     return httpClient("/api/v1/crm/legal-entities/" + encodeURIComponent(entityId) + "/opportunities?page=1&pageSize=50", { ...(signal ? { signal } : {}) });
+  },
+
+  // --- R05–R06 Collections, Credit Holds & Schedule Events ---
+  getCollections(
+    entityId: string,
+    params: {
+      agingDate: string;
+      contractId?: string;
+      buyerId?: string;
+      propertyRightId?: string;
+      search?: string;
+      component?: string;
+      dueFrom?: string;
+      dueTo?: string;
+      maturity?: string;
+      page?: number;
+      pageSize?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<CollectionStatement> {
+    return httpClient(base(entityId) + "/collections" + queryString(params), { ...(signal ? { signal } : {}) });
+  },
+  getCustomerSources(entityId: string, buyerId: string, params: { page?: number; pageSize?: number } = {}, signal?: AbortSignal): Promise<CustomerCollectionSources> {
+    return httpClient(base(entityId) + "/collections/customers/" + encodeURIComponent(buyerId) + "/sources" + queryString(params), { ...(signal ? { signal } : {}) });
+  },
+  getIssuedObligations(entityId: string, contractId: string, signal?: AbortSignal): Promise<readonly CollectionPosition[]> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/issued-obligations", { ...(signal ? { signal } : {}) });
+  },
+  linkIssuedObligation(entityId: string, body: IssuedObligation, key?: string): Promise<IssuedObligation> {
+    return httpClient(base(entityId) + "/issued-obligations", { ...postCommand(key), body: JSON.stringify(body) });
+  },
+  applyReceipt(entityId: string, body: ApplyInstallmentReceipt, key?: string): Promise<SubledgerApplicationResult> {
+    return httpClient(base(entityId) + "/receipt-applications", { ...postCommand(key), body: JSON.stringify(body) });
+  },
+  getCreditReservations(entityId: string, contractId: string, signal?: AbortSignal): Promise<readonly CreditHoldStatus[]> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/credit-reservations", { ...(signal ? { signal } : {}) });
+  },
+  reserveCredit(entityId: string, body: CreditHold, key?: string): Promise<CreditHoldStatus> {
+    return httpClient(base(entityId) + "/credit-reservations/reserve", { ...postCommand(key), body: JSON.stringify(body) });
+  },
+  releaseCredit(entityId: string, body: CreditHold, key?: string): Promise<CreditHoldStatus> {
+    return httpClient(base(entityId) + "/credit-reservations/release", { ...postCommand(key), body: JSON.stringify(body) });
+  },
+  recordScheduleEvent(entityId: string, contractId: string, body: ScheduleEvent, key?: string): Promise<ScheduleEvent> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/schedule-events", { ...postCommand(key), body: JSON.stringify(body) });
+  },
+
+  // --- R06 Amendments (Reschedule, Early Settlement, Assignment, Swap, Cancellation/Refund) ---
+  previewAmendment(entityId: string, contractId: string, body: AmendmentTerms): Promise<AmendmentPreview> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/amendments/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+  },
+  recordAmendment(entityId: string, contractId: string, body: RecordAmendment, key?: string): Promise<AmendmentRecord> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/amendments", { ...postCommand(key), body: JSON.stringify(body) });
+  },
+  listAmendments(entityId: string, contractId: string, page = 1, signal?: AbortSignal): Promise<readonly AmendmentRecord[]> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/amendments" + queryString({ page }), { ...(signal ? { signal } : {}) });
+  },
+  reconcileAmendment(entityId: string, contractId: string, reviewId: string, signal?: AbortSignal): Promise<AmendmentReconciliation> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/amendments/" + encodeURIComponent(reviewId), { ...(signal ? { signal } : {}) });
+  },
+  getAmendmentRefund(entityId: string, contractId: string, reviewId: string, signal?: AbortSignal): Promise<RefundPosition> {
+    return httpClient(base(entityId) + "/contracts/" + encodeURIComponent(contractId) + "/amendments/" + encodeURIComponent(reviewId) + "/refund", { ...(signal ? { signal } : {}) });
+  },
+
+  // --- R05 Payments Instruments & Refund Eligibility ---
+  registerInstrumentBatch(entityId: string, direction: "incoming" | "outgoing", batch: InstrumentBatch): Promise<InstrumentBatchResult> {
+    return httpClient("/api/v1/payments/legal-entities/" + encodeURIComponent(entityId) + "/instruments/batches/" + direction, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(batch)
+    });
+  },
+  getInstrumentEvents(entityId: string, seriesId: string, afterVersion = 0, signal?: AbortSignal): Promise<readonly InstrumentEvent[]> {
+    return httpClient("/api/v1/payments/legal-entities/" + encodeURIComponent(entityId) + "/instruments/" + encodeURIComponent(seriesId) + "/events" + queryString({ afterVersion }), { ...(signal ? { signal } : {}) });
+  },
+  recordInstrumentEvent(entityId: string, seriesId: string, body: InstrumentCommand, key?: string): Promise<InstrumentEvent> {
+    return httpClient("/api/v1/payments/legal-entities/" + encodeURIComponent(entityId) + "/instruments/" + encodeURIComponent(seriesId) + "/events", { ...postCommand(key), body: JSON.stringify(body) });
+  },
+  getInstrumentBankEvidence(entityId: string, seriesId: string, version: number, signal?: AbortSignal): Promise<InstrumentEvidenceReconciliation> {
+    return httpClient("/api/v1/payments/legal-entities/" + encodeURIComponent(entityId) + "/instruments/" + encodeURIComponent(seriesId) + "/events/" + version + "/bank-evidence", { ...(signal ? { signal } : {}) });
+  },
+  getPaymentRefundEligibility(entityId: string, paymentId: string, signal?: AbortSignal): Promise<PaymentRefundEligibilityView> {
+    return httpClient("/api/v1/payments/legal-entities/" + encodeURIComponent(entityId) + "/" + encodeURIComponent(paymentId) + "/refund-eligibility", { ...(signal ? { signal } : {}) });
   }
 };

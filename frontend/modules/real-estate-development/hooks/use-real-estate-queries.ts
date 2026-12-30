@@ -7,6 +7,8 @@ import { realEstateApi } from "../services/real-estate-api.ts";
 import { realEstateKeys } from "./real-estate-keys.ts";
 export { realEstateKeys };
 import type {
+  AmendmentTerms,
+  ApplyInstallmentReceipt,
   ChangePropertyReleaseRequest,
   CloseInquiryRequest,
   ConfirmHoldRequest,
@@ -23,14 +25,20 @@ import type {
   CreateRealEstateDevelopmentRequest,
   CreateReservationRequest,
   CreateSaleContractRequest,
+  CreditHold,
   DisputeReservationRequest,
+  InstrumentBatch,
+  InstrumentCommand,
+  IssuedObligation,
   LinkReservationDepositRequest,
   OfferPreviewRequest,
   PropertyAvailabilityQuery,
   QualifyInquiryRequest,
+  RecordAmendment,
   ReleasePropertyClaimRequest,
   ReviseOfferRequest,
   RevisePropertySpecificationRequest,
+  ScheduleEvent,
   VerifyPropertyAuthorityRequest,
   WithdrawOfferRequest
 } from "../types.ts";
@@ -306,6 +314,148 @@ export function useRealEstateMutations(entityId: string) {
     createContract: useMutation({
       mutationFn: (vars: { body: CreateSaleContractRequest; key?: string }) => realEstateApi.createContract(entityId, vars.body, vars.key),
       onSuccess: invalidateAll
+    }),
+    linkIssuedObligation: useMutation({
+      mutationFn: (vars: { body: IssuedObligation; key?: string }) => realEstateApi.linkIssuedObligation(entityId, vars.body, vars.key),
+      onSuccess: invalidateAll
+    }),
+    applyReceipt: useMutation({
+      mutationFn: (vars: { body: ApplyInstallmentReceipt; key?: string }) => realEstateApi.applyReceipt(entityId, vars.body, vars.key),
+      onSuccess: () => {
+        invalidateAll();
+        qc.invalidateQueries({ queryKey: ["payments"] });
+        qc.invalidateQueries({ queryKey: ["subledger"] });
+      }
+    }),
+    reserveCredit: useMutation({
+      mutationFn: (vars: { body: CreditHold; key?: string }) => realEstateApi.reserveCredit(entityId, vars.body, vars.key),
+      onSuccess: invalidateAll
+    }),
+    releaseCredit: useMutation({
+      mutationFn: (vars: { body: CreditHold; key?: string }) => realEstateApi.releaseCredit(entityId, vars.body, vars.key),
+      onSuccess: invalidateAll
+    }),
+    recordScheduleEvent: useMutation({
+      mutationFn: (vars: { contractId: string; body: ScheduleEvent; key?: string }) => realEstateApi.recordScheduleEvent(entityId, vars.contractId, vars.body, vars.key),
+      onSuccess: invalidateAll
+    }),
+    previewAmendment: useMutation({
+      mutationFn: (vars: { contractId: string; body: AmendmentTerms }) => realEstateApi.previewAmendment(entityId, vars.contractId, vars.body)
+    }),
+    recordAmendment: useMutation({
+      mutationFn: (vars: { contractId: string; body: RecordAmendment; key?: string }) => realEstateApi.recordAmendment(entityId, vars.contractId, vars.body, vars.key),
+      onSuccess: invalidateAll
+    }),
+    registerInstrumentBatch: useMutation({
+      mutationFn: (vars: { direction: "incoming" | "outgoing"; batch: InstrumentBatch }) => realEstateApi.registerInstrumentBatch(entityId, vars.direction, vars.batch),
+      onSuccess: () => {
+        invalidateAll();
+        qc.invalidateQueries({ queryKey: ["payments"] });
+      }
+    }),
+    recordInstrumentEvent: useMutation({
+      mutationFn: (vars: { seriesId: string; body: InstrumentCommand; key?: string }) => realEstateApi.recordInstrumentEvent(entityId, vars.seriesId, vars.body, vars.key),
+      onSuccess: () => {
+        invalidateAll();
+        qc.invalidateQueries({ queryKey: ["payments"] });
+      }
     })
   };
+}
+
+export function useCollections(
+  entityId: string,
+  params: {
+    agingDate: string;
+    contractId?: string;
+    buyerId?: string;
+    propertyRightId?: string;
+    search?: string;
+    component?: string;
+    dueFrom?: string;
+    dueTo?: string;
+    maturity?: string;
+    page?: number;
+    pageSize?: number;
+  },
+  enabled = true
+) {
+  return useQuery({
+    queryKey: realEstateKeys.collections(entityId, params),
+    queryFn: ({ signal }) => realEstateApi.getCollections(entityId, params, signal),
+    enabled: Boolean(entityId && params.agingDate && enabled)
+  });
+}
+
+export function useCustomerSources(entityId: string, buyerId: string | null, params: { page?: number; pageSize?: number } = {}, enabled = true) {
+  return useQuery({
+    queryKey: realEstateKeys.customerSources(entityId, buyerId ?? "", params),
+    queryFn: ({ signal }) => realEstateApi.getCustomerSources(entityId, buyerId!, params, signal),
+    enabled: Boolean(entityId && buyerId && enabled)
+  });
+}
+
+export function useIssuedObligations(entityId: string, contractId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: realEstateKeys.issuedObligations(entityId, contractId ?? ""),
+    queryFn: ({ signal }) => realEstateApi.getIssuedObligations(entityId, contractId!, signal),
+    enabled: Boolean(entityId && contractId && enabled)
+  });
+}
+
+export function useCreditReservations(entityId: string, contractId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: realEstateKeys.creditReservations(entityId, contractId ?? ""),
+    queryFn: ({ signal }) => realEstateApi.getCreditReservations(entityId, contractId!, signal),
+    enabled: Boolean(entityId && contractId && enabled)
+  });
+}
+
+export function useAmendments(entityId: string, contractId: string | null, page = 1, enabled = true) {
+  return useQuery({
+    queryKey: realEstateKeys.amendments(entityId, contractId ?? "", page),
+    queryFn: ({ signal }) => realEstateApi.listAmendments(entityId, contractId!, page, signal),
+    enabled: Boolean(entityId && contractId && enabled)
+  });
+}
+
+export function useAmendmentReconciliation(entityId: string, contractId: string | null, reviewId: string | null) {
+  return useQuery({
+    queryKey: realEstateKeys.amendmentReconciliation(entityId, contractId ?? "", reviewId ?? ""),
+    queryFn: ({ signal }) => realEstateApi.reconcileAmendment(entityId, contractId!, reviewId!, signal),
+    enabled: Boolean(entityId && contractId && reviewId)
+  });
+}
+
+export function useAmendmentRefund(entityId: string, contractId: string | null, reviewId: string | null) {
+  return useQuery({
+    queryKey: realEstateKeys.amendmentRefund(entityId, contractId ?? "", reviewId ?? ""),
+    queryFn: ({ signal }) => realEstateApi.getAmendmentRefund(entityId, contractId!, reviewId!, signal),
+    enabled: Boolean(entityId && contractId && reviewId)
+  });
+}
+
+export function useInstrumentEvents(entityId: string, seriesId: string | null, afterVersion = 0) {
+  return useQuery({
+    queryKey: realEstateKeys.instrumentEvents(entityId, seriesId ?? "", afterVersion),
+    queryFn: ({ signal }) => realEstateApi.getInstrumentEvents(entityId, seriesId!, afterVersion, signal),
+    enabled: Boolean(entityId && seriesId)
+  });
+}
+
+export function useInstrumentBankEvidence(entityId: string, seriesId: string | null, version: number | null, enabled = true) {
+  return useQuery({
+    queryKey: realEstateKeys.instrumentBankEvidence(entityId, seriesId ?? "", version ?? 0),
+    queryFn: ({ signal }) => realEstateApi.getInstrumentBankEvidence(entityId, seriesId!, version!, signal),
+    enabled: Boolean(entityId && seriesId && version && enabled),
+    retry: false
+  });
+}
+
+export function usePaymentRefundEligibility(entityId: string, paymentId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: realEstateKeys.paymentRefundEligibility(entityId, paymentId ?? ""),
+    queryFn: ({ signal }) => realEstateApi.getPaymentRefundEligibility(entityId, paymentId!, signal),
+    enabled: Boolean(entityId && paymentId && enabled)
+  });
 }

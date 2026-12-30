@@ -20,9 +20,9 @@ test("real estate query keys are scoped by legalEntityId", () => {
   assert.equal(keyA[1], "entity-a");
 });
 
-test("real estate routes cover all R01-R04 journeys", () => {
+test("real estate routes cover all R01-R06 journeys", () => {
   const routesSource = readFileSync(new URL("../routes.tsx", import.meta.url), "utf8");
-  assert.equal(REAL_ESTATE_DEVELOPMENT_DESTINATIONS.length, 7);
+  assert.equal(REAL_ESTATE_DEVELOPMENT_DESTINATIONS.length, 9);
   for (const expected of [
     "real-estate-development",
     "real-estate-development/developments",
@@ -35,7 +35,16 @@ test("real estate routes cover all R01-R04 journeys", () => {
     "real-estate-development/reservations",
     "real-estate-development/contracts",
     "real-estate-development/contracts/new",
-    "real-estate-development/contracts/:id"
+    "real-estate-development/contracts/:id",
+    "real-estate-development/collections",
+    "real-estate-development/instruments",
+    "real-estate-development/contracts/:id/statement",
+    "real-estate-development/contracts/:id/collect",
+    "real-estate-development/contracts/:id/reschedule",
+    "real-estate-development/contracts/:id/settlement",
+    "real-estate-development/contracts/:id/cancellation",
+    "real-estate-development/contracts/:id/assignment",
+    "real-estate-development/contracts/:id/swap"
   ]) {
     assert.ok(routesSource.includes(`"${expected}"`), `Missing route: ${expected}`);
   }

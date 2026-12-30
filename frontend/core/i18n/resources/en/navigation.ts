@@ -2,7 +2,7 @@ export const en = {
   construction: "Construction",
   constructionTasks: { portfolio: "Construction portfolio", sites: "Projects and sites", estimates: "Estimates", contracts: "Contracts and variations", packages: "Work packages", activities: "Daily execution", certificates: "Claims and certificates", funding: "Site funding and advances", statements: "Statements and follow-up", openings: "Opening balances" },
   realEstateDevelopment: "Real Estate Development",
-  realEstateDevelopmentTasks: { units: "Available Properties", developments: "Developments & Setup", pricing: "Price Lists & Payment Plans", offers: "Commercial Offers", inquiries: "Customer Inquiries", reservations: "Reservations & Holds", contracts: "Sales Contracts" },
+  realEstateDevelopmentTasks: { units: "Properties", developments: "Developments & Setup", pricing: "Price Lists & Payment Plans", offers: "Commercial Offers", inquiries: "Customer Inquiries", reservations: "Reservations & Holds", contracts: "Sales Contracts", collections: "Collections & Dues", instruments: "Cheques & Bank Evidence" },
   categories: {
     workspace: "Workspace",
     sales: "Sales & Customers",

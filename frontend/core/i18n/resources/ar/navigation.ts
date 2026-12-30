@@ -2,7 +2,7 @@ export const ar = {
   construction: "المقاولات والتشييد",
   constructionTasks: { portfolio: "محفظة المقاولات", sites: "المشروعات والمواقع", estimates: "المقايسات", contracts: "العقود والتغييرات", packages: "حزم العمل", activities: "تنفيذ الأعمال", certificates: "المستخلصات", funding: "تمويل المواقع والعهد", statements: "كشوف الحساب والمتابعة", openings: "الأرصدة الافتتاحية" },
   realEstateDevelopment: "التطوير العقاري",
-  realEstateDevelopmentTasks: { units: "الوحدات العقارية", developments: "إعداد المشروعات والوحدات", pricing: "قوائم الأسعار وخطط السداد", offers: "عروض الأسعار", inquiries: "طلبات العملاء", reservations: "حجوزات الوحدات", contracts: "عقود البيع" },
+  realEstateDevelopmentTasks: { units: "الوحدات العقارية", developments: "إعداد المشروعات والوحدات", pricing: "قوائم الأسعار وخطط السداد", offers: "عروض الأسعار", inquiries: "طلبات العملاء", reservations: "حجوزات الوحدات", contracts: "عقود البيع", collections: "متابعة المستحقات والتحصيل", instruments: "الشيكات والمطابقة البنكية" },
   categories: {
     workspace: "الرئيسية",
     sales: "المبيعات والعملاء",

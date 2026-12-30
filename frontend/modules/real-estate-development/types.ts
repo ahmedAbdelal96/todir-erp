@@ -623,3 +623,393 @@ export interface CrmOpportunityLookupItem {
   stage?: string;
   status?: string;
 }
+
+// --- R05–R06 Collections, Credit Holds, Statements, Instruments & Amendments ---
+
+export interface IssuedObligation {
+  contractId: string;
+  revision: number;
+  sequence: number;
+  invoiceId: string;
+  openItemId: string;
+  buyerId: string;
+  evidence: string;
+}
+
+export interface InstallmentAllocation {
+  contractId: string;
+  revision: number;
+  sequence: number;
+  amount: number;
+}
+
+export interface ApplyInstallmentReceipt {
+  paymentId: string;
+  applicationDate: string;
+  settlementDate: string;
+  lines: readonly InstallmentAllocation[];
+  reservationId?: string | null;
+}
+
+export interface SubledgerApplicationResult {
+  batchId: string;
+  applicationIds: readonly string[];
+  alreadyApplied?: boolean;
+}
+
+export interface ApplicationEvidence {
+  applicationId: string;
+  batchId: string;
+  creditItemId: string;
+  creditType: string;
+  creditReference: string;
+  applied: number;
+  appliedOn: string;
+  reversedOn: string | null;
+  creditRemaining: number;
+  creditCurrency: string;
+}
+
+export interface CollectionPosition {
+  obligation: IssuedObligation;
+  currency: string;
+  original: number;
+  settled: number;
+  outstanding: number;
+  dueDate: string;
+  scheduleReference: string | null;
+  ownerVersion: number;
+  applications: readonly ApplicationEvidence[];
+}
+
+export interface CreditHold {
+  id: string;
+  contractId: string;
+  revision: number;
+  sequence: number;
+  paymentId: string;
+  amount: number;
+}
+
+export interface CreditHoldStatus {
+  hold: CreditHold;
+  state: "Reserved" | "Released" | "Consumed" | string;
+  applicationBatchId: string | null;
+}
+
+export interface ScheduleEvent {
+  revision: number;
+  sequence: number;
+  occurrenceDate: string;
+  triggerReference: string;
+  evidenceReference: string;
+}
+
+export interface InstrumentAllocation {
+  openItemId: string;
+  amount: number;
+}
+
+export interface InstrumentCoverage {
+  seriesId: string;
+  instrumentId: string;
+  openItemId: string;
+  buyerId: string;
+  currency: string;
+  state: string;
+  maturity: string;
+  faceAllocation: number;
+  activeCoverage: number;
+}
+
+export interface CustomerInstrument {
+  seriesId: string;
+  instrumentId: string;
+  version: number;
+  state: string;
+  maturity: string;
+  currency: string;
+  amount: number;
+  previouslyReturned: boolean;
+  allocations?: readonly InstrumentAllocation[] | null;
+}
+
+export interface ReceiptStatus {
+  paymentId: string;
+  partyId: string;
+  paymentNumber: string;
+  paymentDate: string;
+  state: string;
+  method: string;
+  amount: number;
+  currency: string;
+  creditItemId: string | null;
+  refundRestricted: boolean;
+}
+
+export interface RefundEvidence {
+  refundPaymentId: string;
+  paymentNumber: string;
+  amount: number;
+  currency: string;
+  state: string;
+  paymentDate: string;
+}
+
+export interface InstrumentBankEvidence {
+  treasuryAccountId: string;
+  statementId: string;
+  statementLineId: string;
+  statementVersion: number;
+  lineVersion: number;
+  bookingDate: string;
+  direction: string;
+  classification: string;
+  amount: number;
+  currency: string;
+  reference: string;
+}
+
+export type StatementMaturity = "Conditional" | "Future" | "Due" | "Overdue" | "Settled" | "PastDateUnverified";
+export type RowCoverage = "Unlinked" | "Unavailable" | "Verified";
+export type PageCoverage = "NoData" | "Incomplete" | "VerifiedPage";
+
+export interface StatementInstallment {
+  contractId: string;
+  contractNumber: string;
+  revision: number;
+  sequence: number;
+  component: string;
+  contractAmount: number;
+  currency: string;
+  dueDate: string | null;
+  maturity: StatementMaturity | string;
+  coverage: RowCoverage | string;
+  outstanding: number | null;
+  source: CollectionPosition | null;
+  instruments: readonly InstrumentCoverage[];
+  propertyRightId: string;
+  unitCode: string | null;
+  buyers: readonly string[];
+}
+
+export interface CollectionStatement {
+  agingDate: string;
+  items: readonly StatementInstallment[];
+  hasMore: boolean;
+  coverage: PageCoverage | string;
+  receipts: readonly ReceiptStatus[];
+}
+
+export interface CreditPosition {
+  paymentId: string | null;
+  creditItemId: string;
+  currency: string;
+  original: number;
+  remaining: number | null;
+  sourceReference: string;
+  state: string;
+  reserved: number;
+  available: number | null;
+}
+
+export interface CustomerCollectionSources {
+  credits: readonly CreditPosition[];
+  moreCredits: boolean;
+  instruments: readonly CustomerInstrument[];
+  moreInstruments: boolean;
+}
+
+export type AmendmentKind = "Reschedule" | "EarlySettlement" | "Assignment" | "Swap" | "Cancellation" | "Termination" | "Release" | "Refund";
+
+export interface AmendmentTerms {
+  kind: AmendmentKind | string;
+  expectedRevision: number;
+  effectiveOn: string;
+  reason: string;
+  authorityReference: string;
+  evidenceReference: string;
+  sequences?: readonly number[] | null;
+  replacements?: readonly ContractScheduleInput[] | null;
+  concession?: number;
+  newBuyerId?: string | null;
+  privateConsideration?: number | null;
+  targetRightId?: string | null;
+  replacementPrice?: number | null;
+  refundRequested?: number | null;
+  priorActionId?: string | null;
+  refundReceiptId?: string | null;
+  proposedCarry?: number | null;
+  obligationTreatment?: "Preserve" | "TransferRequested" | string | null;
+  concessionComponent?: string | null;
+}
+
+export interface RecordAmendment {
+  terms: AmendmentTerms;
+  previewToken: string;
+  execute?: boolean;
+}
+
+export interface SettlementComponent {
+  component: string;
+  scheduled: number;
+  applied: number;
+  issuedOpen: number;
+  proposedConcession: number;
+  proposedRemaining: number;
+}
+
+export interface AmendmentImpact {
+  contractState: string;
+  possessionState: string;
+  propertyEffect: string;
+  financialEffect: string;
+  restriction: string | null;
+  hasReservedCredit: boolean;
+  instruments: readonly InstrumentCoverage[];
+  refundSource: ReceiptStatus | null;
+  attributedReceiptAmount: number | null;
+  settlementComponents?: readonly SettlementComponent[] | null;
+}
+
+export interface AmendmentPreview {
+  contractId: string;
+  currency: string;
+  terms: AmendmentTerms;
+  state: string;
+  resultRevision: number;
+  originalConsideration: number;
+  applied: number;
+  commercialRemaining: number;
+  proposedRemaining: number;
+  confirmedOpen: number | null;
+  before: readonly ContractScheduleInput[];
+  proposed: readonly ContractScheduleInput[];
+  issued: readonly CollectionPosition[];
+  buyers: readonly string[];
+  originalRightId: string;
+  previewToken: string;
+  proposedBuyerName?: string | null;
+  priceDifference?: number | null;
+  rightsVersion?: string | null;
+  impact?: AmendmentImpact | null;
+}
+
+export interface AmendmentRecord {
+  id: string;
+  preview: AmendmentPreview;
+}
+
+export interface RefundPosition {
+  reviewId: string;
+  originalPaymentId: string;
+  currency: string;
+  requested: number;
+  paid: number;
+  pending: number;
+  remainingRequested: number;
+  state: "Requested" | "PaymentPending" | "PartiallyPaid" | "Paid" | "ReconciliationRequired" | string;
+  payments: readonly RefundEvidence[];
+  uncommittedRequest: number;
+}
+
+export interface AmendmentReconciliation {
+  recorded: AmendmentRecord;
+  currentRevision: number;
+  contractState: string;
+  legalEffectState: string;
+  possessionState: string;
+  currentRightId: string;
+  reviewState: string;
+  ownerBalancesChanged: boolean;
+  currentIssued: readonly CollectionPosition[];
+  refund: RefundPosition | null;
+}
+
+export interface ChequeFace {
+  instrumentId: string;
+  partyId: string;
+  beneficiary: string;
+  bank: string;
+  numberLastFour: string;
+  maturity: string;
+  amount: number;
+  currency: string;
+  allocations?: readonly InstrumentAllocation[] | null;
+  outgoing?: boolean;
+}
+
+export interface InstrumentCommand {
+  eventType: "Received" | "Issued" | "Transferred" | "Presented" | "ClearanceReported" | "Returned" | "Replaced" | "Cancelled" | string;
+  expectedVersion: number;
+  occurredOn: string;
+  custodian: string;
+  evidenceReference: string;
+  face?: ChequeFace | null;
+  treasuryAccountId?: string | null;
+  statementLineId?: string | null;
+}
+
+export interface InstrumentRow {
+  rowId: string;
+  command: InstrumentCommand;
+}
+
+export interface InstrumentBatch {
+  batchId: string;
+  rows: readonly InstrumentRow[];
+}
+
+export interface InstrumentEvent {
+  seriesId: string;
+  version: number;
+  eventType: string;
+  state: string;
+  occurredOn: string;
+  custodian: string;
+  evidenceReference: string;
+  face: ChequeFace;
+  replacedInstrumentId: string | null;
+  financialEffect: string;
+  treasuryAccountId?: string | null;
+  bankEvidence?: InstrumentBankEvidence | null;
+}
+
+export interface InstrumentRowResult {
+  rowId: string;
+  status: "Accepted" | "Rejected" | "Unknown" | string;
+  errorCode: string | null;
+  recorded: InstrumentEvent | null;
+}
+
+export interface InstrumentBatchResult {
+  batchId: string;
+  accepted: number;
+  rejected: number;
+  unknown: number;
+  remaining: number;
+  rows: readonly InstrumentRowResult[];
+}
+
+export interface InstrumentEvidenceReconciliation {
+  seriesId: string;
+  version: number;
+  status: "Verified" | "ReconciliationRequired" | string;
+  recorded: InstrumentBankEvidence;
+  current: InstrumentBankEvidence | null;
+}
+
+export interface PaymentRefundEligibilityView {
+  paymentId: string;
+  number: string;
+  legalEntityId: string;
+  partyId: string | null;
+  paymentAccountId: string;
+  currencyCode: string;
+  originalAmount: number;
+  alreadyRequestedOrRefundedAmount: number;
+  remainingRefundableAmount: number;
+  eligible: boolean;
+  paymentDate: string;
+  businessState: string;
+}

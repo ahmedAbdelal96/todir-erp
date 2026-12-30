@@ -16,6 +16,15 @@ const ReservationsPage = lazyNamed(() => import("./pages/reservations-page.tsx")
 const ContractsPage = lazyNamed(() => import("./pages/contracts-page.tsx"), "ContractsPage");
 const ContractDocumentPage = lazyNamed(() => import("./pages/contract-document-page.tsx"), "ContractDocumentPage");
 const ContractDetailPage = lazyNamed(() => import("./pages/contract-detail-page.tsx"), "ContractDetailPage");
+const CollectionsPage = lazyNamed(() => import("./pages/collections-page.tsx"), "CollectionsPage");
+const ContractStatementPage = lazyNamed(() => import("./pages/contract-statement-page.tsx"), "ContractStatementPage");
+const ContractCollectPage = lazyNamed(() => import("./pages/contract-collect-page.tsx"), "ContractCollectPage");
+const InstrumentsPage = lazyNamed(() => import("./pages/instruments-page.tsx"), "InstrumentsPage");
+const ContractReschedulePage = lazyNamed(() => import("./pages/contract-reschedule-page.tsx"), "ContractReschedulePage");
+const ContractSettlementPage = lazyNamed(() => import("./pages/contract-settlement-page.tsx"), "ContractSettlementPage");
+const ContractCancellationPage = lazyNamed(() => import("./pages/contract-cancellation-page.tsx"), "ContractCancellationPage");
+const ContractAssignmentPage = lazyNamed(() => import("./pages/contract-assignment-page.tsx"), "ContractAssignmentPage");
+const ContractSwapPage = lazyNamed(() => import("./pages/contract-swap-page.tsx"), "ContractSwapPage");
 
 const navigation = {
   id: "real-estate-development",
@@ -112,6 +121,42 @@ export const realEstateDevelopmentRoutes: ModuleRouteRegistration = {
     {
       path: "real-estate-development/contracts/:id",
       element: guard(<ContractDetailPage />, { anyOf: ["realestate.contract.read", "realestate.contract.manage"] }, "read")
+    },
+    {
+      path: "real-estate-development/collections",
+      element: guard(<CollectionsPage />, { allOf: ["realestate.contract.read", "subledger.statement.read", "subledger.read", "payments.read", "invoicing.customer_invoice.read"] }, "read")
+    },
+    {
+      path: "real-estate-development/instruments",
+      element: guard(<InstrumentsPage />, { allOf: ["realestate.contract.read", "payments.read"] }, "read")
+    },
+    {
+      path: "real-estate-development/contracts/:id/statement",
+      element: guard(<ContractStatementPage />, { allOf: ["realestate.contract.read", "subledger.statement.read", "subledger.read", "payments.read", "invoicing.customer_invoice.read"] }, "read")
+    },
+    {
+      path: "real-estate-development/contracts/:id/collect",
+      element: guard(<ContractCollectPage />, { allOf: ["realestate.contract.manage", "subledger.application.create", "subledger.read", "payments.read", "invoicing.customer_invoice.read"] }, "mutation")
+    },
+    {
+      path: "real-estate-development/contracts/:id/reschedule",
+      element: guard(<ContractReschedulePage />, { allOf: ["realestate.contract.manage", "subledger.statement.read"] }, "mutation")
+    },
+    {
+      path: "real-estate-development/contracts/:id/settlement",
+      element: guard(<ContractSettlementPage />, { allOf: ["realestate.contract.manage", "subledger.statement.read"] }, "mutation")
+    },
+    {
+      path: "real-estate-development/contracts/:id/cancellation",
+      element: guard(<ContractCancellationPage />, { allOf: ["realestate.contract.manage", "subledger.statement.read"] }, "mutation")
+    },
+    {
+      path: "real-estate-development/contracts/:id/assignment",
+      element: guard(<ContractAssignmentPage />, { allOf: ["realestate.contract.manage", "subledger.statement.read"] }, "mutation")
+    },
+    {
+      path: "real-estate-development/contracts/:id/swap",
+      element: guard(<ContractSwapPage />, { allOf: ["realestate.contract.manage", "subledger.statement.read"] }, "mutation")
     }
   ]
 };

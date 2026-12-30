@@ -191,6 +191,54 @@ export function PossessionBadge({ status }: { readonly status: string }): React.
   return <StatusBadge intent={status === "HandedOver" ? "success" : "neutral"} label={label("possessionState", status)} />;
 }
 
+export function MaturityBadge({ status }: { readonly status: string }): React.JSX.Element {
+  const label = useRealEstateEnumLabel();
+  const intent: StatusIntent =
+    status === "Settled"
+      ? "success"
+      : status === "Overdue"
+        ? "danger"
+        : status === "Due" || status === "PastDateUnverified"
+          ? "warning"
+          : status === "Conditional"
+            ? "info"
+            : "neutral";
+  return <StatusBadge intent={intent} label={label("maturity", status)} />;
+}
+
+export function CoverageBadge({ status }: { readonly status: string }): React.JSX.Element {
+  const label = useRealEstateEnumLabel();
+  const intent: StatusIntent = status === "Verified" || status === "VerifiedPage" ? "success" : status === "Unlinked" || status === "Incomplete" ? "warning" : "neutral";
+  const group = status === "VerifiedPage" || status === "Incomplete" || status === "NoData" ? "pageCoverage" : "rowCoverage";
+  return <StatusBadge intent={intent} label={label(group, status)} />;
+}
+
+export function InstrumentBadge({ status }: { readonly status: string }): React.JSX.Element {
+  const label = useRealEstateEnumLabel();
+  const intent: StatusIntent =
+    status === "ClearanceEvidenceMatched"
+      ? "success"
+      : status === "Returned" || status === "Cancelled"
+        ? "danger"
+        : status === "AwaitingBankVerification" || status === "Presented" || status === "ClearanceReported"
+          ? "warning"
+          : "info";
+  return <StatusBadge intent={intent} label={label("instrumentState", status)} />;
+}
+
+export function RefundStateBadge({ status }: { readonly status: string }): React.JSX.Element {
+  const label = useRealEstateEnumLabel();
+  const intent: StatusIntent =
+    status === "Paid"
+      ? "success"
+      : status === "ReconciliationRequired"
+        ? "danger"
+        : status === "PaymentPending" || status === "PartiallyPaid"
+          ? "warning"
+          : "info";
+  return <StatusBadge intent={intent} label={label("refundState", status)} />;
+}
+
 export function RealEstateMoney({ amount, currencyCode }: { readonly amount: number | null | undefined; readonly currencyCode: string | null | undefined }): React.JSX.Element {
   if (amount === null || amount === undefined || !currencyCode) {
     return <span>—</span>;

@@ -26,5 +26,15 @@ export const realEstateKeys = {
   reservation: (entityId: string, reservationId: string) => ["real-estate-development", entityId, "reservation", reservationId] as const,
   contracts: (entityId: string, params: Record<string, unknown>) => ["real-estate-development", entityId, "contracts", params] as const,
   contract: (entityId: string, contractId: string) => ["real-estate-development", entityId, "contract", contractId] as const,
-  contractInstallments: (entityId: string, contractId: string) => ["real-estate-development", entityId, "contract-installments", contractId] as const
+  contractInstallments: (entityId: string, contractId: string) => ["real-estate-development", entityId, "contract-installments", contractId] as const,
+  collections: (entityId: string, params: Record<string, unknown>) => ["real-estate-development", entityId, "collections", params] as const,
+  customerSources: (entityId: string, buyerId: string, params: Record<string, unknown>) => ["real-estate-development", entityId, "customer-sources", buyerId, params] as const,
+  issuedObligations: (entityId: string, contractId: string) => ["real-estate-development", entityId, "issued-obligations", contractId] as const,
+  creditReservations: (entityId: string, contractId: string) => ["real-estate-development", entityId, "credit-reservations", contractId] as const,
+  amendments: (entityId: string, contractId: string, page: number) => ["real-estate-development", entityId, "amendments", contractId, page] as const,
+  amendmentReconciliation: (entityId: string, contractId: string, reviewId: string) => ["real-estate-development", entityId, "amendment-reconcile", contractId, reviewId] as const,
+  amendmentRefund: (entityId: string, contractId: string, reviewId: string) => ["real-estate-development", entityId, "amendment-refund", contractId, reviewId] as const,
+  instrumentEvents: (entityId: string, seriesId: string, afterVersion: number) => ["real-estate-development", entityId, "instrument-events", seriesId, afterVersion] as const,
+  instrumentBankEvidence: (entityId: string, seriesId: string, version: number) => ["real-estate-development", entityId, "instrument-bank-evidence", seriesId, version] as const,
+  paymentRefundEligibility: (entityId: string, paymentId: string) => ["real-estate-development", entityId, "payment-refund-eligibility", paymentId] as const
 };

@@ -1,9 +1,10 @@
 import React from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { RecordPage } from "../../../components/pages/record-page.tsx";
 import { Surface } from "../../../components/pages/surface.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/primitives/table.tsx";
+import { Button } from "../../../components/primitives/button.tsx";
 import { Alert } from "../../../components/primitives/alert.tsx";
 import { LoadingState } from "../../../components/primitives/loading-state.tsx";
 import { ErrorState } from "../../../components/primitives/error-state.tsx";
@@ -29,9 +30,14 @@ import styles from "../real-estate.module.css";
 
 export function ContractDetailPage(): React.JSX.Element {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const { t } = useTranslation("realEstateDevelopment");
   const scope = useRealEstateScope();
   const getErrorMessage = useRealEstateErrorMessage();
+
+  const canStatement = scope.can("realestate.contract.read") && scope.can("subledger.statement.read") && scope.can("subledger.read") && scope.can("payments.read") && scope.can("invoicing.customer_invoice.read");
+  const canCollect = scope.can("realestate.contract.manage") && scope.can("subledger.application.create");
+  const canAmend = scope.can("realestate.contract.manage") && scope.can("subledger.statement.read");
 
   const { data: contract, isLoading, isError, error, refetch } = useContract(scope.entityId, id);
   const { data: installments } = useContractInstallments(scope.entityId, id);
@@ -65,6 +71,41 @@ export function ContractDetailPage(): React.JSX.Element {
     >
       <div className={styles.stack}>
         <Alert variant="warning">{t("messages.contractGateNotice")}</Alert>
+        {(canStatement || canCollect || canAmend) && (
+          <div className={styles.filterCard}>
+            <div className={styles.row}>
+              {canStatement && (
+                <Button variant="secondary" size="small" onPress={() => navigate(`/real-estate-development/contracts/${encodeURIComponent(id)}/statement`)}>
+                  {t("actions.openStatement")}
+                </Button>
+              )}
+              {canCollect && (
+                <Button variant="primary" size="small" onPress={() => navigate(`/real-estate-development/contracts/${encodeURIComponent(id)}/collect`)}>
+                  {t("actions.collectPayment")}
+                </Button>
+              )}
+              {canAmend && (
+                <>
+                  <Button variant="secondary" size="small" onPress={() => navigate(`/real-estate-development/contracts/${encodeURIComponent(id)}/reschedule`)}>
+                    {t("actions.rescheduleInstallments")}
+                  </Button>
+                  <Button variant="secondary" size="small" onPress={() => navigate(`/real-estate-development/contracts/${encodeURIComponent(id)}/settlement`)}>
+                    {t("actions.earlySettlement")}
+                  </Button>
+                  <Button variant="secondary" size="small" onPress={() => navigate(`/real-estate-development/contracts/${encodeURIComponent(id)}/cancellation`)}>
+                    {t("actions.cancellationRefund")}
+                  </Button>
+                  <Button variant="secondary" size="small" onPress={() => navigate(`/real-estate-development/contracts/${encodeURIComponent(id)}/assignment`)}>
+                    {t("actions.buyerAssignment")}
+                  </Button>
+                  <Button variant="secondary" size="small" onPress={() => navigate(`/real-estate-development/contracts/${encodeURIComponent(id)}/swap`)}>
+                    {t("actions.unitSwap")}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className={styles.summaryStrip}>
           <div className={styles.summaryItem}>

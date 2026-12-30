@@ -118,7 +118,14 @@
 }
 
 .tableWrap table {
-  min-width: 720px;
+  table-layout: auto;
+  min-width: 100%;
+  width: max-content;
+}
+
+.tableWrap th,
+.tableWrap td {
+  white-space: nowrap;
 }
 
 .dangerSection {
