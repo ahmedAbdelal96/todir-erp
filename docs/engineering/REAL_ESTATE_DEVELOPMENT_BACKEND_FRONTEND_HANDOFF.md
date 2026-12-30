@@ -424,3 +424,74 @@ For a settlement preview send the following terms. Recording uses the exact same
 ```
 
 On the verified 1,200,000 schedule, applied is 290,000, commercialRemaining is 910,000, confirmedOpen is 30,000 and proposedRemaining is 890,000. An imported schedule with incomplete linkage has no verified customer balance. Never treat commercialRemaining as an issued receivable or use it for automatic collection notices.
+
+
+---
+
+## R07–R08: Commissions, Attribution, Development Cost Management & Cash Forecasting
+
+Base route prefix for all endpoints below:
+`/api/v1/real-estate-development/legal-entities/{legalEntityId:guid}`
+
+### Permissions
+
+- `realestate.commission.read`: read commission agreements, contract attributions, and commission entitlements/events.
+- `realestate.commission.manage`: create/version commission agreements, record contract attributions/disputes, calculate/progress/settle/clawback/recover commissions.
+- `realestate.cost.read`: read cost pools, source attributions, allocation runs, assigned collection rights, development cost summaries, unit operational profitability, and cash forecasts.
+- `realestate.cost.manage`: create cost pools, attribute project source facts, create/release assigned collection rights.
+- `realestate.cost.allocate`: preview and commit cost allocation runs (including signed delta correction runs).
+
+### RE-UX12 — Broker Attribution & Commissions
+
+| Method | Path | Permission | Idempotency-Key | Purpose |
+|---|---|---|---|---|
+| GET | `/commissions/agreements` | `realestate.commission.read` | No | List versioned commission agreements |
+| GET | `/commissions/agreements/{agreementId:guid}` | `realestate.commission.read` | No | Get agreement with all immutable versions |
+| POST | `/commissions/agreements` | `realestate.commission.manage` | No | Create agreement + v1 (`ExternalBroker`, `Agency`, `InternalSalesperson`) |
+| POST | `/commissions/agreements/{agreementId:guid}/versions` | `realestate.commission.manage` | No | Append immutable version (`expectedVersion` optimistic lock) |
+| GET | `/contracts/{contractId:guid}/attributions` | `realestate.commission.read` | No | List active, disputed, and superseded attributions |
+| POST | `/contracts/{contractId:guid}/attributions` | `realestate.commission.manage` | No | Record `Direct`, `ExternalBroker`, or `Shared` attribution (`markDisputed` preserves dispute history) |
+| GET | `/commissions/entitlements?contractId={id}` | `realestate.commission.read` | No | List entitlements and immutable event history |
+| GET | `/commissions/entitlements/{entitlementId:guid}` | `realestate.commission.read` | No | Get single entitlement + events |
+| POST | `/contracts/{contractId:guid}/commissions/calculate` | `realestate.commission.manage` | Required | Idempotent server-authoritative calculation from active attribution + contract schedule |
+| POST | `/commissions/entitlements/{entitlementId:guid}/progress` | `realestate.commission.manage` | Required | Re-evaluate verified owner collections / milestone trigger |
+| POST | `/commissions/entitlements/{entitlementId:guid}/request-settlement` | `realestate.commission.manage` | Required | Create AP payable draft via `invoicing` (external) or `hr-payroll` intent (internal); preserves `RE-G05` |
+| POST | `/commissions/entitlements/{entitlementId:guid}/clawback` | `realestate.commission.manage` | Required | Record recoverable clawback without erasing historical paid/earned amounts |
+| POST | `/commissions/entitlements/{entitlementId:guid}/recover` | `realestate.commission.manage` | Required | Record recovery (optionally verified against `Payments` `ownerReceiptId`) |
+
+**State Machine (`StageCode`)**:
+`Estimated` → `Calculated` → `EligibleEarned` → `ApprovedPayable` → `Paid` / `Recovered`
+- `Signing` trigger earns `signingSharePercent` (default 100%) immediately on calculation.
+- `CollectionThreshold` trigger earns only when verified owner receipts on non-excluded schedule components reach `collectionThresholdPercent` of `commissionBaseAmount`.
+- `Milestone` trigger remains `Calculated` until progressed with milestone evidence.
+- **Preserved Specialist Gate (`RE-G05`)**: `request-settlement` creates an `Invoicing` Payable **Draft** (`ownerSettlementModule = "invoicing"`) or records a `hr-payroll` intent; it never posts AP, executes payroll, or disburses cash.
+
+**Key Error Codes**:
+`409 realestate.commission_agreement_conflict`, `409 realestate.concurrency_conflict`, `409 realestate.broker_party_inactive`, `409 realestate.salesperson_not_in_entity`, `409 realestate.attribution_required`, `409 realestate.commission_not_eligible`, `409 realestate.commission_clawback_invalid`, `409 realestate.commission_recovery_invalid`, `409 realestate.owner_receipt_not_found`, `409 realestate.owner_receipt_not_completed`.
+
+### RE-UX13a / RE-UX13b / RE-UX13c — Development Cost Management, Allocation & Cash Forecasting
+
+| Method | Path | Permission | Idempotency-Key | Purpose |
+|---|---|---|---|---|
+| GET | `/costs/pools?developmentId={id}` | `realestate.cost.read` | No | List cost pools |
+| POST | `/costs/pools` | `realestate.cost.manage` | No | Create cost pool (`Development`, `Location`, `Unit`; `Direct`, `MeasuredArea`, `PlannedArea`, `EqualCount`, `RelativeValue`) |
+| GET | `/costs/attributions?developmentId={id}&poolId={id}` | `realestate.cost.read` | No | List active and reversed source attributions |
+| POST | `/costs/attributions` | `realestate.cost.manage` | Required | Attribute real `Projects` source fact (`sourceFactId`), enforcing zero over-allocation and optional `correctionOfId` reversal |
+| POST | `/allocations/preview` | `realestate.cost.allocate` | No | Preview deterministic unit allocation + `FinanceBase` rounding + residual conservation |
+| POST | `/allocations/commit` | `realestate.cost.allocate` | Required | Commit immutable `cost_allocation_run` + `cost_allocation_line` (supports `priorRunId` signed delta correction) |
+| GET | `/allocations/runs?developmentId={id}&poolId={id}` | `realestate.cost.read` | No | List committed allocation runs |
+| GET | `/allocations/runs/{runId:guid}` | `realestate.cost.read` | No | Get single allocation run + lines |
+| GET | `/assigned-rights?developmentId={id}&contractId={id}` | `realestate.cost.read` | No | List assigned collection rights |
+| POST | `/assigned-rights` | `realestate.cost.manage` | No | Record assigned collection right (escrow/lender/beneficiary restriction) |
+| POST | `/assigned-rights/{rightId:guid}/release?expectedVersion={v}` | `realestate.cost.manage` | No | Release assigned collection right with optimistic concurrency |
+| GET | `/developments/{developmentId:guid}/cost-summary?currencyCode={cur}` | `realestate.cost.read` | No | Reconcile `Projects` actuals/commitments/ETC with direct & shared allocations (`ConstructionActive` optional) |
+| GET | `/developments/{developmentId:guid}/unit-profitability?currencyCode={cur}` | `realestate.cost.read` | No | Operational unit cost & estimated margin (`isOperationalEstimate: true`, `recognizedAccountingProfitAvailable: false`) |
+| GET | `/developments/{developmentId:guid}/cash-forecast?asOfDate={d}&horizonEndDate={d}&currencyCode={cur}` | `realestate.cost.read` | No | Expected collections, conditional obligations, assigned rights outflow, commitments, and funding gap |
+
+**Preserved Specialist Gates (`RE-G03`, `RE-G04`, `RE-G06`)**:
+- Operational unit margin and development cost summaries are **operational estimates only** (`recognizedAccountingProfitAvailable: false`); they never represent statutory WIP, COGS, or recognized accounting profit.
+- `Construction` activation is optional (`constructionActive: false` when not enabled).
+- **Development Seed Fixtures**:
+  - `BRK-ATLAS-01`: External broker agreement on `DEV-ATLAS-01` (2%, `CollectionThreshold` 20%, excludes `MaintenanceDeposit`, clawback enabled).
+  - `POOL-ATLAS-INFRA`: Development-level cost pool (`MeasuredArea`, `EGP`) on `DEV-ATLAS-01`.
+  - `AUTH-RIGHT-SEED-01`: Active assigned collection right (`100,000 EGP`) on `DEV-ATLAS-02` / `NILE-2026-302`.

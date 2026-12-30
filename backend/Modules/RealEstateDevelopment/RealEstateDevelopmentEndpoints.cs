@@ -20,6 +20,8 @@ public static partial class RealEstateDevelopmentEndpoints
             .AddModuleLifecycleEnforcement();
 
         MapCollections(group);
+        MapCommissions(group);
+        MapDevelopmentCosts(group);
         group.MapGet("/developments", async (Guid legalEntityId, HttpContext http, RealEstateDevelopmentService service,
             IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {

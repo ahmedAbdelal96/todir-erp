@@ -14,6 +14,8 @@ public static class IdentitySeed
         "realestate.property.read", "realestate.property.manage", "realestate.property.release", "realestate.authority.verify",
         "realestate.reservation.manage", "realestate.pricing.read", "realestate.pricing.manage", "realestate.price.override", "realestate.offer.manage", "realestate.inquiry.manage",
         "realestate.contract.read", "realestate.contract.manage",
+        "realestate.commission.read", "realestate.commission.manage",
+        "realestate.cost.read", "realestate.cost.manage", "realestate.cost.allocate",
         "construction.commercial.read", "construction.commercial.manage", "construction.execution.read", "construction.execution.manage",
         "construction.certificate.read", "construction.certificate.manage", "construction.funding.read", "construction.funding.manage",
         "construction.opening.read", "construction.opening.manage", "construction.statement.read", "construction.finance.read", "construction.finance.manage",

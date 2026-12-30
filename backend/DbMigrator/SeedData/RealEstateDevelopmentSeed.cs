@@ -37,6 +37,7 @@ public static class RealEstateDevelopmentSeed
         await context.ExecuteAsync("insert into business_real_estate.right_conflict_atom(tenant_id,id,legal_entity_id,development_id,unit_id,atom_code) values($1,$2,$3,$4,$5,'APT-001') on conflict(tenant_id,id) do nothing", ct, context.Tenant.Id, atom, context.EntityId, development, unit);
         await context.ExecuteAsync("insert into business_real_estate.property_right_atom(tenant_id,legal_entity_id,development_id,property_right_id,atom_id) values($1,$2,$3,$4,$5) on conflict(tenant_id,property_right_id,atom_id) do nothing", ct, context.Tenant.Id, context.EntityId, development, right, atom);
         await SeedCollectionReviewAsync(context,project,seller,ct);
+        await SeedCommissionAndCostAsync(context, development, seller, ct);
     }
 
     private static async Task SeedCollectionReviewAsync(SeedContext context, Guid project, Guid seller, CancellationToken ct)
@@ -114,6 +115,53 @@ public static class RealEstateDevelopmentSeed
         await context.ExecuteAsync("""
             insert into business_real_estate.active_right_slot(tenant_id,legal_entity_id,development_id,claim_id,atom_id) values($1,$2,$3,$4,$5)
             """,ct,tenant,entity,dev,claim,atom);
+    }
+
+    private static async Task SeedCommissionAndCostAsync(SeedContext context, Guid development, Guid brokerParty, CancellationToken ct)
+    {
+        var tenant = context.Tenant.Id;
+        var entity = context.EntityId;
+        var actor = context.AdministratorId;
+        var agreementId = SeedIds.Child(tenant, "real-estate-commission-agreement", 1);
+        var versionId = SeedIds.Child(tenant, "real-estate-commission-agreement-version", 1);
+        var poolId = SeedIds.Child(tenant, "real-estate-cost-pool", 1);
+        var nileDev = SeedIds.Child(tenant, "collection-review-development", 1);
+        var nileContract = SeedIds.Child(tenant, "collection-review-contract", 1);
+        var assignedRightId = SeedIds.Child(tenant, "real-estate-assigned-right", 1);
+
+        await context.ExecuteAsync("""
+            insert into business_real_estate.commission_agreement(
+                tenant_id, legal_entity_id, id, agreement_code, title, beneficiary_kind,
+                party_id, development_id, currency_code, state, version, created_by)
+            values($1,$2,$3,'BRK-ATLAS-01','اتفاقية وساطة عقارية قياسية','ExternalBroker',$4,$5,'EGP','Active',1,$6)
+            on conflict(tenant_id, legal_entity_id, id) do nothing
+            """, ct, tenant, entity, agreementId, brokerParty, development, actor);
+
+        await context.ExecuteAsync("""
+            insert into business_real_estate.commission_agreement_version(
+                tenant_id, legal_entity_id, id, agreement_id, version_number, effective_from,
+                rate_percent, excluded_components, earning_trigger, collection_threshold_percent,
+                clawback_on_cancellation, policy_reference, created_by)
+            values($1,$2,$3,$4,1,'2026-01-01',2.0000,ARRAY['MaintenanceDeposit'],'CollectionThreshold',20.0000,true,'POL-COMM-SEED-01',$5)
+            on conflict(tenant_id, agreement_id, version_number) do nothing
+            """, ct, tenant, entity, versionId, agreementId, actor);
+
+        await context.ExecuteAsync("""
+            insert into business_real_estate.development_cost_pool(
+                tenant_id, legal_entity_id, id, development_id, pool_code, display_name,
+                scope_kind, allocation_method, currency_code, policy_reference, state, version, created_by)
+            values($1,$2,$3,$4,'POOL-ATLAS-INFRA','مجمع تكاليف البنية التحتية','Development','MeasuredArea','EGP','POL-COST-SEED-01','Active',1,$5)
+            on conflict(tenant_id, legal_entity_id, id) do nothing
+            """, ct, tenant, entity, poolId, development, actor);
+
+        await context.ExecuteAsync("""
+            insert into business_real_estate.assigned_collection_right(
+                tenant_id, legal_entity_id, id, development_id, contract_id, beneficiary_party_id,
+                assigned_amount, currency_code, effective_from, authority_reference, evidence_reference,
+                state, version, created_by)
+            values($1,$2,$3,$4,$5,$6,100000,'EGP','2026-12-29','AUTH-RIGHT-SEED-01','EVID-RIGHT-SEED-01','Active',1,$7)
+            on conflict(tenant_id, legal_entity_id, id) do nothing
+            """, ct, tenant, entity, assignedRightId, nileDev, nileContract, brokerParty, actor);
     }
 
     private static Task<int> SeedLocation(SeedContext context, Guid id, Guid development, Guid? parent, string kind, string code, string name, CancellationToken ct) =>
