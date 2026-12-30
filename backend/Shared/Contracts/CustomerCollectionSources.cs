@@ -7,7 +7,9 @@ public sealed record CustomerInstrument(Guid SeriesId, Guid InstrumentId, int Ve
 public sealed record InstrumentAllocation(Guid OpenItemId, decimal Amount);
 public sealed record InstrumentCoverage(Guid SeriesId, Guid InstrumentId, Guid OpenItemId, Guid BuyerId,
     string Currency, string State, DateOnly Maturity, decimal FaceAllocation, decimal ActiveCoverage);
-public sealed record CustomerCredit(Guid? PaymentId, Guid CreditItemId, string Currency, decimal Original, decimal Remaining, string SourceReference);
+public sealed record CustomerCredit(Guid? PaymentId, Guid CreditItemId, string Currency, decimal Original, decimal Remaining, string SourceReference, decimal Reserved);
+public sealed record CreditHold(Guid Id, Guid ContractId, int Revision, int Sequence, Guid PaymentId, decimal Amount);
+public sealed record CreditHoldStatus(CreditHold Hold, string State, Guid? ApplicationBatchId);
 public sealed record ReceiptStatus(Guid PaymentId, Guid PartyId, string PaymentNumber, DateOnly PaymentDate,
     string State, string Method, decimal Amount, string Currency, Guid? CreditItemId, bool RefundRestricted);
 public sealed record RefundEvidence(Guid RefundPaymentId,string PaymentNumber,decimal Amount,string Currency,
@@ -24,5 +26,9 @@ public interface ICustomerInstrumentReader
 }
 public interface ICustomerCreditReader
 {
+    Task<bool> HasReservationAsync(TenantId tenant, Guid entity, Guid contractId, CancellationToken ct);
+    Task<CreditHoldStatus?> ChangeAsync(TenantId tenant, Guid entity, Guid actor, string key, CreditHold hold,
+        Guid buyer, string currency, decimal ceiling, bool release, CancellationToken ct);
+    Task<IReadOnlyList<CreditHoldStatus>> HoldsAsync(TenantId tenant, Guid entity, Guid contract, CancellationToken ct);
     Task<IReadOnlyList<CustomerCredit>> ReadAsync(TenantId tenant, Guid entity, Guid buyer, int offset, int limit, CancellationToken ct);
 }

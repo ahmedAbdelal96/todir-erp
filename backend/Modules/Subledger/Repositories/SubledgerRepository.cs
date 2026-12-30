@@ -444,6 +444,7 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
                 .OrderBy(line => line.DebitItemId).ThenBy(line => line.CreditItemId).ThenBy(line => line.DebitAmount).ToArray();
             // Hash caller intent; resolved policy snapshots include capture-time data and change across safe retries.
             var hash = Hash(new { request.PartyId, request.Direction, request.ApplicationDate, request.SettlementDate, Lines = requestLines });
+            if (request.Hold is { } reservation) hash = Hash(new { hash, reservation });
             var batchId = Guid.CreateVersion7();
             await using var createBatch = new NpgsqlCommand("insert into finance_subledger.application_batch(tenant_id,legal_entity_id,id,party_id,direction,operation,idempotency_key,payload_hash,application_date,settlement_date,actor_id,correlation_id,created_at,confirmed_at) values($1,$2,$3,$4,$5,'Apply',$6,$7,$8,$9,$10,$11,$12,$12) on conflict do nothing returning id", context.Connection, context.Transaction);
             Add(createBatch, tenant.Value, request.LegalEntityId.Value, batchId, request.PartyId, request.Direction.ToString(), request.IdempotencyKey, hash, request.ApplicationDate, request.SettlementDate, request.ActorId, request.CorrelationId, clock.GetUtcNow());
@@ -479,6 +480,20 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
             foreach (var pair in creditTotals) if (pair.Value > items[pair.Key].OpenAmount) throw new SubledgerException("subledger.application_over_source", "The application exceeds the available credit.");
             Activity.Current?.AddEvent(new ActivityEvent("subledger.applications_calculated"));
 
+            if (request.Hold is { } hold)
+            {
+                if (lines.Length != 1 || lines[0].CreditAmount != hold.Amount || lines[0].Amount != hold.Amount)
+                    throw new SubledgerException("subledger.reservation_mismatch","Apply the exact reserved amount.");
+                await using var consume = new NpgsqlCommand("""
+                    update finance_subledger.credit_reservation set batch_id=$9,closed_at=now()
+                    where tenant_id=$1 and legal_entity_id=$2 and id=$3 and credit_item_id=$4 and contract_id=$5
+                      and revision=$6 and sequence_no=$7 and amount=$8 and closed_at is null
+                    """,context.Connection,context.Transaction);
+                Add(consume,tenant.Value,request.LegalEntityId.Value,hold.Id,lines[0].CreditItemId,hold.ContractId,
+                    hold.Revision,hold.Sequence,hold.Amount,batchId);
+                if (await consume.ExecuteNonQueryAsync(token) != 1)
+                    throw new SubledgerException("subledger.reservation_unavailable","Refresh the credit reservation.");
+            }
             var closedBases = new List<(decimal Debit, decimal Credit)>();
             var remainingAmounts = items.ToDictionary(pair => pair.Key, pair => pair.Value.OpenAmount);
             var remainingBase = items.ToDictionary(pair => pair.Key, pair => pair.Value.OpenBase);
@@ -704,7 +719,13 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantAsync(connection, transaction, tenant, ct);
-        await using var command = new NpgsqlCommand("select min(transaction_currency),count(distinct transaction_currency),coalesce(sum(original_transaction_amount),0),coalesce(sum(settled_transaction_amount),0),coalesce(sum(open_transaction_amount),0),count(*) from finance_subledger.party_open_item where tenant_id=$1 and legal_entity_id=$2 and source_type=$3 and source_reference=$4", connection, transaction);
+        await using var command = new NpgsqlCommand("""
+            select min(transaction_currency),count(distinct transaction_currency),coalesce(sum(original_transaction_amount),0),
+                coalesce(sum(settled_transaction_amount),0),coalesce(sum(open_transaction_amount),0),count(*),
+                coalesce(sum((select sum(amount) from finance_subledger.credit_reservation r
+                    where r.tenant_id=$1 and r.legal_entity_id=$2 and r.credit_item_id=i.id and r.closed_at is null)),0)
+            from finance_subledger.party_open_item i where tenant_id=$1 and legal_entity_id=$2 and source_type=$3 and source_reference=$4
+            """, connection, transaction);
         Add(command, tenant.Value, entity.Value, sourceType, sourceDocumentId.ToString("D"));
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
@@ -716,7 +737,7 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
         var open = reader.GetDecimal(4);
         var status = open == 0m ? "Settled" : settled == 0m ? "Open" : "PartiallySettled";
         return new(status, reader.GetString(0).Trim(), original.ToString(CultureInfo.InvariantCulture), settled.ToString(CultureInfo.InvariantCulture),
-            open.ToString(CultureInfo.InvariantCulture), checked((int)count));
+            open.ToString(CultureInfo.InvariantCulture), checked((int)count),reader.GetDecimal(6));
     }
 
     public async Task<AutoApplyContext> GetAutoApplyContextAsync(TenantId tenant, LegalEntityId entity, Guid sourceItemId, string? reference, int candidateLimit, bool prioritizeReference, bool oldestDocumentFirst, CancellationToken ct)
@@ -1379,6 +1400,13 @@ public sealed class SubledgerRepository(NpgsqlDataSource dataSource, ITransactio
     private async Task ReduceItemAsync(ITransactionContext context, TenantId tenant, LegalEntityId entity, Guid id, decimal amount, decimal baseAmount, LockedItem item, CancellationToken ct)
     {
         var nextOpen = item.OpenAmount - amount; var nextBase = item.OpenBase - baseAmount;
+        await using var held = new NpgsqlCommand("""
+            select coalesce(sum(amount),0) from finance_subledger.credit_reservation
+            where tenant_id=$1 and legal_entity_id=$2 and credit_item_id=$3 and closed_at is null
+            """,context.Connection,context.Transaction);
+        Add(held,tenant.Value,entity.Value,id);
+        if (nextOpen >= 0m && nextOpen < (decimal)(await held.ExecuteScalarAsync(ct))!)
+            throw new SubledgerException("subledger.credit_reserved","Release the reserved credit before applying it elsewhere.");
         if (nextOpen < 0m || nextBase < 0m) throw new SubledgerException("subledger.application_over_target", "The application exceeds the remaining balance.");
         var settled = item.OpenAmount - nextOpen;
         var status = nextOpen == 0m ? "Settled" : settled > 0m ? "PartiallySettled" : "Open";

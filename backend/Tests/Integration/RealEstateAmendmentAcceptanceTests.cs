@@ -12,8 +12,10 @@ namespace KernelIntegrationTests;
 
 public sealed partial class RealEstateDevelopmentApiAcceptanceTests
 {
-    [Fact]
-    public async Task T07IssuedObligationsKeepT12RefundAndReleaseSeparate()
+    [Theory]
+    [InlineData(20000,18000,10000,8000)]
+    [InlineData(300000,250000,100000,150000)]
+    public async Task T07IssuedObligationsKeepT12RefundAndReleaseSeparate(int deposit,int requested,int payout,int remaining)
     {
         var (runtime,admin) = RequireConnections();
         using var factory = CreateFactory(runtime);
@@ -37,7 +39,7 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         using var list = await client.GetAsync($"{url}/reservations?developmentId={dev}");
         var reservationId = (await ReadJsonAsync(list)).GetProperty("items")[0].GetProperty("id").GetGuid();
         var draft = await Send(payments + "/incoming",new CreatePaymentRequest(AtlasEntity,null,PaymentType.CustomerReceipt,f.PartyId,
-            "20000.00","EGP",PaymentMethod.BankTransfer,f.PaymentAccountId,today,today,null,null,null,null,null,null));
+            FormattableString.Invariant($"{deposit}.00"),"EGP",PaymentMethod.BankTransfer,f.PaymentAccountId,today,today,null,null,null,null,null,null));
         var receipt = draft.GetProperty("id").GetGuid();
         await Send($"{payments}/{receipt}/complete",new {});
         await Send($"{url}/reservations/{reservationId}/deposit",new { paymentId = receipt,expectedVersion = 1L });
@@ -57,6 +59,12 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
                 reason = "Customer request",authorityReference = "REVIEW-T12",evidenceReference = "REQUEST-T12" };
             var preview = await Send(path + "/preview",terms);
             var command = new { terms,previewToken = preview.GetProperty("previewToken").GetString() };
+            var impact = preview.GetProperty("impact");
+            Assert.Equal("Unchanged",impact.GetProperty("propertyEffect").GetString());
+            Assert.Equal("Unchanged",impact.GetProperty("financialEffect").GetString());
+            using var blocked = await PostAsync(client,path,Key(),new { terms,command.previewToken,execute = true });
+            Assert.Equal(HttpStatusCode.Conflict,blocked.StatusCode);
+            Assert.Equal(impact.GetProperty("restriction").GetString(),(await ReadJsonAsync(blocked)).GetProperty("code").GetString());
             var key = Key();
             var saved = await Send(path,command,key);
             Assert.Equal(kind == "Cancellation" ? "PendingReview" : "Restricted",saved.GetProperty("preview").GetProperty("state").GetString());
@@ -69,29 +77,39 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         var cancellation = await Record("Cancellation");
         var termination = await Record("Termination",cancellation);
         await Record("Release",termination);
-        var review = await Record("Refund",cancellation,18000m);
+        var review = await Record("Refund",cancellation,requested);
         async Task<JsonElement> Status()
         {
             using var result = await client.GetAsync($"{path}/{review}/refund");
             result.EnsureSuccessStatusCode();
             return await ReadJsonAsync(result);
         }
-        Assert.Equal(18000m,(await Status()).GetProperty("remainingRequested").GetDecimal());
-        var refund = new CreateRefundRequest(f.PaymentAccountId,PaymentMethod.BankTransfer,"10000.00",today,today,null,$"RE-{review:N}",null);
+        Assert.Equal((decimal)requested,(await Status()).GetProperty("remainingRequested").GetDecimal());
+        var refund = new CreateRefundRequest(f.PaymentAccountId,PaymentMethod.BankTransfer,FormattableString.Invariant($"{payout}.00"),today,today,null,$"RE-{review:N}",null);
         var refundKey = Key();
         var refundPath = $"{payments}/{receipt}/refunds";
         var payoutId = (await Send(refundPath,refund,refundKey)).GetProperty("id").GetGuid();
         Assert.Equal(payoutId,(await Send(refundPath,refund,refundKey)).GetProperty("id").GetGuid());
         var pending = await Status();
         Assert.Equal(0m,pending.GetProperty("paid").GetDecimal());
-        Assert.Equal(10000m,pending.GetProperty("pending").GetDecimal());
+        Assert.Equal((decimal)payout,pending.GetProperty("pending").GetDecimal());
+        Assert.Equal((decimal)remaining,pending.GetProperty("uncommittedRequest").GetDecimal());
         var completeKey = Key();
         await Send($"{payments}/{payoutId}/complete",new {},completeKey);
         await Send($"{payments}/{payoutId}/complete",new {},completeKey);
         var paid = await Status();
-        Assert.Equal(10000m,paid.GetProperty("paid").GetDecimal());
-        Assert.Equal(8000m,paid.GetProperty("remainingRequested").GetDecimal());
+        Assert.Equal((decimal)payout,paid.GetProperty("paid").GetDecimal());
+        Assert.Equal((decimal)remaining,paid.GetProperty("remainingRequested").GetDecimal());
         Assert.Equal(1,paid.GetProperty("payments").GetArrayLength());
+        using var recovery = await client.GetAsync($"{path}/{review}");
+        recovery.EnsureSuccessStatusCode();
+        var recovered = await ReadJsonAsync(recovery);
+        Assert.Equal(paid.GetRawText(),recovered.GetProperty("refund").GetRawText());
+        Assert.Equal(right,recovered.GetProperty("currentRightId").GetGuid());
+        using var foreign = await client.GetAsync($"{path}/{review}".Replace(AtlasEntity.ToString(),DeltaEntity.ToString(),StringComparison.Ordinal));
+        Assert.Equal(HttpStatusCode.Forbidden,foreign.StatusCode);
+        using var wrong = await client.GetAsync($"{path}/{cancellation}/refund");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,wrong.StatusCode);
         using var current = await client.GetAsync(contract);
         Assert.Equal("Recorded",(await ReadJsonAsync(current)).GetProperty("state").GetString());
     }
@@ -130,8 +148,12 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         var contract = $"{url}/contracts/{sale.GetProperty("id").GetGuid()}";
         var path = contract + "/amendments";
         var assignment = new { kind = "Assignment",expectedRevision = 1,effectiveOn = today,reason = "Private transfer proposal",
-            authorityReference = "AUTH-T10",evidenceReference = "TRANSFER-T10",newBuyerId = nextBuyer,privateConsideration = 350000m };
+            authorityReference = "AUTH-T10",evidenceReference = "TRANSFER-T10",newBuyerId = nextBuyer,privateConsideration = 350000m,
+            obligationTreatment = "TransferRequested" };
         var proposed = await Send(path + "/preview",assignment);
+        using var transfer = await PostAsync(client,path,Key(),new { terms = assignment,previewToken = proposed.GetProperty("previewToken").GetString(),execute = true });
+        Assert.Equal(HttpStatusCode.Conflict,transfer.StatusCode);
+        Assert.Equal("realestate.assignment_restricted",(await ReadJsonAsync(transfer)).GetProperty("code").GetString());
         var recorded = await Send(path,new { terms = assignment,previewToken = proposed.GetProperty("previewToken").GetString() });
         Assert.Equal("PendingReview",recorded.GetProperty("preview").GetProperty("state").GetString());
         Assert.Equal(900000m,proposed.GetProperty("proposedRemaining").GetDecimal());
@@ -141,12 +163,17 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         var preview = await Send(path + "/preview",swap);
         Assert.Equal(50000m,preview.GetProperty("priceDifference").GetDecimal());
         var request = new { terms = swap,previewToken = preview.GetProperty("previewToken").GetString() };
+        using var blocked = await PostAsync(client,path,Key(),new { request.terms,request.previewToken,execute = true });
+        Assert.Equal(HttpStatusCode.Conflict,blocked.StatusCode);
+        Assert.Equal("realestate.swap_restricted",(await ReadJsonAsync(blocked)).GetProperty("code").GetString());
         var reviewed = await Send(path,request);
         Assert.Equal("PendingReview",reviewed.GetProperty("preview").GetProperty("state").GetString());
         var competing = await Send(url + "/contracts",Sale(targetDev,target,nextBuyer));
         Assert.Equal("Recorded",competing.GetProperty("state").GetString());
         using var lost = await PostAsync(client,path,Key(),request);
         Assert.Equal(HttpStatusCode.Conflict,lost.StatusCode);
+        using var recovery = await client.GetAsync($"{path}/{reviewed.GetProperty("id").GetGuid()}");
+        Assert.Equal("TargetUnavailable",(await ReadJsonAsync(recovery)).GetProperty("reviewState").GetString());
         using var unchanged = await client.GetAsync(contract);
         var original = await ReadJsonAsync(unchanged);
         Assert.Equal(right,original.GetProperty("propertyRightId").GetGuid());
@@ -222,25 +249,56 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
             replacements = new[] { Row(4,80000m,30) } };
         var denied = await Send(path + "/preview",protectedRow);
         Assert.Equal("Restricted",denied.GetProperty("state").GetString());
+        using var protectedExecution = await PostAsync(client,path,Key(),new { terms = protectedRow,previewToken = denied.GetProperty("previewToken").GetString(),execute = true });
+        Assert.Equal(HttpStatusCode.Conflict,protectedExecution.StatusCode);
+        Assert.Equal("realestate.amendment_rows_protected",(await ReadJsonAsync(protectedExecution)).GetProperty("code").GetString());
         var terms = new { kind = "Reschedule",expectedRevision = 1,effectiveOn = today,reason = "Customer requested monthly schedule",
             authorityReference = "Agreement-01",evidenceReference = "Signed-01",sequences = new[] { 3 },
             replacements = Enumerable.Range(1,8).Select(i => Row(3+i,110000m,i*30)) };
+        var extra = await Send(paymentUrl + "/incoming",new CreatePaymentRequest(AtlasEntity,null,PaymentType.CustomerReceipt,buyer,
+            "10000.00","EGP",PaymentMethod.BankTransfer,f.PaymentAccountId,today,today,null,null,null,null,null,null));
+        var extraId = extra.GetProperty("id").GetGuid();
+        await Send($"{paymentUrl}/{extraId}/complete",new {});
+        var credit = new Shared.Contracts.Payments.CreditHold(Guid.NewGuid(),contractId,1,3,extraId,10000m);
+        await Send(url+"/credit-reservations/reserve",credit);
+        var reserved = await Send(path+"/preview",terms);
+        Assert.True(reserved.GetProperty("impact").GetProperty("hasReservedCredit").GetBoolean());
+        Assert.Equal("Restricted",reserved.GetProperty("state").GetString());
+        using var attempt = await PostAsync(client,path,Key(),new { terms,previewToken=reserved.GetProperty("previewToken").GetString(),execute=true });
+        Assert.Equal(HttpStatusCode.Conflict,attempt.StatusCode);
+        await Send(url+"/credit-reservations/release",credit);
         var preview = await Send(path + "/preview",terms);
         Assert.Equal("CommercialRevision",preview.GetProperty("state").GetString());
         Assert.Equal(290000m,preview.GetProperty("applied").GetDecimal());
         Assert.Equal(30000m,preview.GetProperty("confirmedOpen").GetDecimal());
         var key = Key();
-        var command = new { terms,previewToken = preview.GetProperty("previewToken").GetString() };
-        var change = await Send(path,command,key);
-        var replay = await Send(path,command,key);
+        var command = new { terms,previewToken = preview.GetProperty("previewToken").GetString(),execute = true };
+        var results = await Task.WhenAll(Send(path,command,key),Send(path,command,key));
+        var change = results[0];
+        var replay = results[1];
         Assert.Equal(change.GetProperty("id").GetGuid(),replay.GetProperty("id").GetGuid());
+        using var changedPayload = await PostAsync(client,path,key,new { terms,command.previewToken,execute = false });
+        Assert.Equal(HttpStatusCode.Conflict,changedPayload.StatusCode);
+        Assert.Equal("realestate.idempotency_conflict",(await ReadJsonAsync(changedPayload)).GetProperty("code").GetString());
         using var stale = await PostAsync(client,path,Key(),command);
         Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
         var early = new { kind = "EarlySettlement",expectedRevision = 2,effectiveOn = today,reason = "Review settlement offer",
             authorityReference = "Review-02",evidenceReference = "Offer-02",concession = 20000m };
         var offer = await Send(path + "/preview",early);
+        var component = Assert.Single(offer.GetProperty("impact").GetProperty("settlementComponents").EnumerateArray());
+        Assert.Equal("INSTALLMENT",component.GetProperty("component").GetString());
+        Assert.Equal(290000m,component.GetProperty("applied").GetDecimal());
+        Assert.Equal(20000m,component.GetProperty("proposedConcession").GetDecimal());
+        Assert.Equal(890000m,component.GetProperty("proposedRemaining").GetDecimal());
+        using var otherComponent = await PostAsync(client,path+"/preview",Key(),new
+            { early.kind,early.expectedRevision,early.effectiveOn,early.reason,early.authorityReference,early.evidenceReference,
+              early.concession,concessionComponent="UNKNOWN" });
+        Assert.False(otherComponent.IsSuccessStatusCode);
         Assert.Equal(890000m,offer.GetProperty("proposedRemaining").GetDecimal());
         Assert.Equal(30000m,offer.GetProperty("confirmedOpen").GetDecimal());
+        using var waiver = await PostAsync(client,path,Key(),new { terms = early,previewToken = offer.GetProperty("previewToken").GetString(),execute = true });
+        Assert.Equal(HttpStatusCode.Conflict,waiver.StatusCode);
+        Assert.Equal("realestate.settlement_authority_required",(await ReadJsonAsync(waiver)).GetProperty("code").GetString());
         var pending = await Send(path,new { terms = early,previewToken = offer.GetProperty("previewToken").GetString() });
         Assert.Equal("PendingReview",pending.GetProperty("preview").GetProperty("state").GetString());
         using var current = await client.GetAsync($"{url}/contracts/{contractId}");
@@ -257,5 +315,40 @@ public sealed partial class RealEstateDevelopmentApiAcceptanceTests
         Assert.Equal(1,statement.GetProperty("receipts").GetArrayLength());
         Assert.Equal(290000m,statement.GetProperty("receipts")[0].GetProperty("amount").GetDecimal());
         Assert.Equal(30000m,statement.GetProperty("items")[1].GetProperty("outstanding").GetDecimal());
+
+        using var staleApplication = await PostAsync(client,url + "/receipt-applications",Key(),new { paymentId = extraId,applicationDate = today,settlementDate = today,
+            lines = new[] { new { contractId,revision = 1,sequence = 2,amount = 10000m } } });
+        Assert.Equal(HttpStatusCode.Conflict,staleApplication.StatusCode);
+        await Send(url + "/receipt-applications",new { paymentId = extraId,applicationDate = today,settlementDate = today,
+            lines = new[] { new { contractId,revision = 2,sequence = 2,amount = 10000m } } });
+        using var staleOffer = await PostAsync(client,path,Key(),new { terms = early,previewToken = offer.GetProperty("previewToken").GetString() });
+        Assert.Equal(HttpStatusCode.Conflict,staleOffer.StatusCode);
+        Assert.Equal("realestate.amendment_stale",(await ReadJsonAsync(staleOffer)).GetProperty("code").GetString());
+        using var drift = await client.GetAsync($"{path}/{pending.GetProperty("id").GetGuid()}");
+        var reconciliation = await ReadJsonAsync(drift);
+        Assert.True(reconciliation.GetProperty("ownerBalancesChanged").GetBoolean());
+        Assert.Equal("OwnerBalancesChanged",reconciliation.GetProperty("reviewState").GetString());
+        Assert.Equal(290000m,reconciliation.GetProperty("recorded").GetProperty("preview").GetProperty("applied").GetDecimal());
+        var (_,_,_,target,_,_) = await SetupReleasedUnitAsync(client,admin,AtlasEntity,"T11Carry");
+        object Swap(decimal? proposedCarry) => new { kind = "Swap",expectedRevision = 2,effectiveOn = today,reason = "Change size",
+            authorityReference = "Request-03",evidenceReference = "Swap-03",targetRightId = target,replacementPrice = 1500000m,proposedCarry };
+        Assert.Equal(1500000m,(await Send(path + "/preview",Swap(null))).GetProperty("proposedRemaining").GetDecimal());
+        var swap = await Send(path + "/preview",Swap(300000m));
+        Assert.Equal(300000m,swap.GetProperty("applied").GetDecimal());
+        Assert.Equal(1200000m,swap.GetProperty("proposedRemaining").GetDecimal());
+        using var excessive = await PostAsync(client,path + "/preview",Key(),Swap(300001m));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,excessive.StatusCode);
+        var cancellation = new { kind = "Cancellation",expectedRevision = 2,effectiveOn = today,reason = "Cancellation request",
+            authorityReference = "Request-04",evidenceReference = "Cancel-04" };
+        var cancellationPreview = await Send(path + "/preview",cancellation);
+        var action = await Send(path,new { terms = cancellation,previewToken = cancellationPreview.GetProperty("previewToken").GetString() });
+        object Refund(Guid refundReceiptId) => new { kind = "Refund",expectedRevision = 2,effectiveOn = today,reason = "Refund request",
+            authorityReference = "Request-05",evidenceReference = "Refund-05",priorActionId = action.GetProperty("id").GetGuid(),
+            refundReceiptId,refundRequested = 250000m };
+        using var unsupported = await PostAsync(client,path + "/preview",Key(),Refund(extraId));
+        Assert.Equal(HttpStatusCode.Conflict,unsupported.StatusCode);
+        var request = await Send(path + "/preview",Refund(paymentId));
+        Assert.Equal(290000m,request.GetProperty("impact").GetProperty("attributedReceiptAmount").GetDecimal());
+        Assert.Equal("Restricted",request.GetProperty("state").GetString());
     }
 }

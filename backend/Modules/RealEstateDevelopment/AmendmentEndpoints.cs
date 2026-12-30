@@ -12,6 +12,16 @@ public static partial class RealEstateDevelopmentEndpoints
     private static void MapAmendments(RouteGroupBuilder group)
     {
         const string path = "/contracts/{contractId:guid}/amendments";
+        group.MapGet(path + "/{reviewId:guid}", async (Guid legalEntityId, Guid contractId, Guid reviewId, HttpContext http,
+            AmendmentService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AuthorizeAsync(http,subjects,authorizer,"realestate.contract.read",legalEntityId,ct);
+            if (access is null) return Results.Unauthorized();
+            if (!access.Allowed || !await FinancialAccessAsync(access,subjects,authorizer,legalEntityId,false,ct) ||
+                !await HasPermissionAsync(access,subjects,authorizer,"subledger.statement.read",legalEntityId,ct)) return Results.Forbid();
+            try { return Results.Ok(await service.ReconcileAsync(access.Tenant,legalEntityId,contractId,reviewId,ct)); }
+            catch (RealEstateDevelopmentException error) { return Error(error); }
+        }).RequireModuleRead("real-estate-development","realestate.contract.read").Produces<AmendmentReconciliation>();
         group.MapGet(path + "/{reviewId:guid}/refund", async (Guid legalEntityId, Guid contractId, Guid reviewId, HttpContext http,
             AmendmentService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {

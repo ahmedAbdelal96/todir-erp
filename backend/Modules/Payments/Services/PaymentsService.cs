@@ -567,7 +567,8 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
         repository.CancelPendingAsync(tenant, actor, membership, legalEntityId, branchId, paymentId, idempotencyKey, correlationId, ct);
 
     public async Task<SubledgerApplicationResult> ApplyToPaymentAsync(TenantId tenant, Guid actor, Guid membership, Guid correlationId,
-        Guid legalEntityId, Guid? branchId, Guid paymentId, ApplyPaymentRequest request, string idempotencyKey, CancellationToken ct)
+        Guid legalEntityId, Guid? branchId, Guid paymentId, ApplyPaymentRequest request, string idempotencyKey, CancellationToken ct,
+        Shared.Contracts.Payments.CreditHold? hold = null)
     {
         var payment = await repository.GetAsync(tenant, legalEntityId, branchId, paymentId, ct)
             ?? throw new PaymentException("payments.payment_not_found", "The payment was not found.");
@@ -597,7 +598,7 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
                 : new(paymentItem.Id, target.Id, line.Amount));
         }
         var command = new ApplyOpenItemsCommand(new(legalEntityId), partyId, direction, idempotencyKey.Trim(), request.ApplicationDate,
-            request.SettlementDate, lines, actor, correlationId);
+            request.SettlementDate, lines, actor, correlationId) { Hold = hold };
         try
         {
             return await repository.ApplyWhilePaymentLockedAsync(tenant, legalEntityId, paymentId,
@@ -612,6 +613,8 @@ public sealed class PaymentsService(PaymentsRepository repository, IDirectoryCap
                 "subledger.application_over_target" => "payments.application_over_target",
                 "subledger.item_changed" => "payments.application_balance_changed",
                 "subledger.application_conflict" => "payments.idempotency_conflict",
+                "subledger.credit_reserved" => "payments.credit_reserved",
+                "subledger.reservation_unavailable" or "subledger.reservation_mismatch" => "payments.reservation_conflict",
                 "subledger.control_context_mismatch" => "payments.application_control_context_mismatch",
                 _ => "payments.application_invalid"
             };

@@ -92,7 +92,11 @@ public sealed record ApplyOpenItemsCommand(
     DateOnly SettlementDate,
     IReadOnlyList<ApplicationLineCommand> Lines,
     Guid ActorId,
-    Guid CorrelationId);
+    Guid CorrelationId)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Shared.Contracts.Payments.CreditHold? Hold { get; init; }
+}
 
 public sealed record ReverseApplicationCommand(
     LegalEntityId LegalEntityId,
@@ -179,7 +183,7 @@ public sealed record ForeignCurrencyOpenItemSnapshot(
     DateOnly PostingDate,
     long RowVersion);
 public sealed record SourceSettlementSummaryContract(string Status, string TransactionCurrency, string OriginalAmount,
-    string SettledAmount, string OpenAmount, int ItemCount);
+    string SettledAmount, string OpenAmount, int ItemCount, decimal Reserved = 0m);
 
 /// <summary>In-process Subledger contracts; source creation is not exposed as arbitrary HTTP CRUD.</summary>
 public interface ISubledgerCapabilities

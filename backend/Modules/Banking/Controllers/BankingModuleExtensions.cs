@@ -21,6 +21,7 @@ public static class BankingModuleExtensions
     {
         services.AddSingleton<IModuleManifestProvider, BankingModuleManifestProvider>();
         services.AddSingleton<BankingRepository>();
+        services.AddSingleton<IInstrumentBankEvidenceReader, InstrumentBankEvidenceReader>();
         services.AddSingleton<BankingService>();
         services.AddSingleton<IBankingTreasuryAccountCapability>(provider => provider.GetRequiredService<BankingService>());
         services.AddSingleton<ITransactionalBankingTreasuryAccountCapability>(provider => provider.GetRequiredService<BankingService>());

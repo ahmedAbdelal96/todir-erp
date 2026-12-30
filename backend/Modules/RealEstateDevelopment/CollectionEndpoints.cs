@@ -13,6 +13,29 @@ public static partial class RealEstateDevelopmentEndpoints
     private static void MapCollections(RouteGroupBuilder group)
     {
         MapAmendments(group);
+        group.MapGet("/contracts/{contractId:guid}/credit-reservations", async (Guid legalEntityId, Guid contractId,
+            HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+        {
+            var access = await AuthorizeAsync(http,subjects,authorizer,"realestate.contract.read",legalEntityId,ct);
+            if (access is null) return Results.Unauthorized();
+            if (!access.Allowed || !await FinancialAccessAsync(access,subjects,authorizer,legalEntityId,false,ct)) return Results.Forbid();
+            try { return Results.Ok(await service.HoldsAsync(access.Tenant,legalEntityId,contractId,ct)); }
+            catch (RealEstateDevelopmentException error) { return Error(error); }
+        }).RequireModuleRead("real-estate-development","realestate.contract.read").Produces<IReadOnlyList<Shared.Contracts.Payments.CreditHoldStatus>>();
+        foreach (var action in new[] { "reserve","release" })
+        {
+            group.MapPost("/credit-reservations/" + action, async (Guid legalEntityId, Shared.Contracts.Payments.CreditHold request,
+                HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
+            {
+                var access = await AuthorizeAsync(http,subjects,authorizer,"realestate.contract.manage",legalEntityId,ct);
+                if (access is null) return Results.Unauthorized();
+                if (!access.Allowed || !await FinancialAccessAsync(access,subjects,authorizer,legalEntityId,true,ct)) return Results.Forbid();
+                var key = IdempotencyKey(http);
+                if (key is null) return IdempotencyProblem();
+                try { return Results.Ok(await service.ChangeHoldAsync(access.Tenant,legalEntityId,access.ActorId,key,request,action=="release",ct)); }
+                catch (RealEstateDevelopmentException error) { return Error(error); }
+            }).RequireModuleMutation("real-estate-development","realestate.contract.manage").Produces<Shared.Contracts.Payments.CreditHoldStatus>();
+        }
         group.MapPost("/contracts/{contractId:guid}/schedule-events", async (Guid legalEntityId, Guid contractId, ScheduleEvent request,
             HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects, IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
@@ -26,6 +49,7 @@ public static partial class RealEstateDevelopmentEndpoints
         }).RequireModuleMutation("real-estate-development","realestate.contract.manage").Produces<ScheduleEvent>();
 
         group.MapGet("/collections", async (Guid legalEntityId, Guid? contractId, Guid? buyerId, DateOnly agingDate,
+            Guid? propertyRightId, string? search, string? component, DateOnly? dueFrom, DateOnly? dueTo, string? maturity,
             int? page, int? pageSize, HttpContext http, CollectionService service, IAuthorizationSubjectStore subjects,
             IPermissionAuthorizer authorizer, CancellationToken ct) =>
         {
@@ -33,7 +57,8 @@ public static partial class RealEstateDevelopmentEndpoints
             if (access is null) return Results.Unauthorized();
             if (!access.Allowed || !await FinancialAccessAsync(access,subjects,authorizer,legalEntityId,false,ct) ||
                 !await HasPermissionAsync(access,subjects,authorizer,"subledger.statement.read",legalEntityId,ct)) return Results.Forbid();
-            try { return Results.Ok(await service.StatementAsync(access.Tenant,legalEntityId,contractId,buyerId,agingDate,page ?? 1,pageSize ?? 50,ct)); }
+            try { return Results.Ok(await service.StatementAsync(access.Tenant,legalEntityId,contractId,buyerId,agingDate,page ?? 1,pageSize ?? 50,
+                propertyRightId,search,component,dueFrom,dueTo,maturity,ct)); }
             catch (RealEstateDevelopmentException error) { return Error(error); }
         }).RequireModuleRead("real-estate-development","realestate.contract.read").Produces<CollectionStatement>();
 

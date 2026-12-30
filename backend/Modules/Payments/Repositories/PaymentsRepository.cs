@@ -564,7 +564,7 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
             }
             var settlement = await subledgerRead.GetSourceSettlementSummaryAsync(tenant, new(request.LegalEntityId), "Payment", request.OriginalPaymentId, token)
                 ?? throw new PaymentException("payments.refund_subledger_item_missing", "The original payment's available party balance could not be confirmed.");
-            var refundableBasis = ParseRequired(settlement.OpenAmount);
+            var refundableBasis = ParseRequired(settlement.OpenAmount) - settlement.Reserved;
             await using (var total = new NpgsqlCommand("select coalesce(sum(amount),0) from finance_payments.payment_refund where tenant_id=$1 and legal_entity_id=$2 and original_payment_id=$3 and status in ('Pending','Completed')", context.Connection, context.Transaction))
             {
                 Add(total, tenant.Value, request.LegalEntityId, request.OriginalPaymentId);
@@ -679,7 +679,7 @@ public sealed class PaymentsRepository(ITransactionCoordinator transactions, ITr
 
             var summary = await subledgerRead.GetSourceSettlementSummaryAsync(tenant, new(request.LegalEntityId), "Payment", request.PaymentId, token);
             if (summary is null) throw new PaymentException("payments.reversal_subledger_item_missing", "The payment settlement history could not be confirmed.");
-            if (ParseRequired(summary.SettledAmount) != 0m)
+            if (ParseRequired(summary.SettledAmount) != 0m || summary.Reserved > 0m)
                 throw new PaymentException("payments.reversal_has_applications", "Reverse or unapply the payment's existing applications before reversing the payment.");
             await using (var priorReversal = new NpgsqlCommand("select exists(select 1 from finance_payments.payment_reversal where tenant_id=$1 and legal_entity_id=$2 and original_payment_id=$3)", context.Connection, context.Transaction))
             { Add(priorReversal, tenant.Value, request.LegalEntityId, request.PaymentId); if ((bool?)await priorReversal.ExecuteScalarAsync(token) == true) throw new PaymentException("payments.reversal_already_exists", "This payment already has a reversal."); }

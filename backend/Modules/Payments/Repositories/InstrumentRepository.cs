@@ -6,10 +6,13 @@ using Modules.Payments.Entities;
 using Npgsql;
 using Shared.Primitives.Identifiers;
 using Shared.Contracts.Payments;
+using Shared.Contracts.Banking;
 
 namespace Modules.Payments.Repositories;
 
-public sealed class InstrumentRepository(ITransactionCoordinator transactions) : ICustomerInstrumentReader
+public sealed class InstrumentRepository(ITransactionCoordinator transactions, IInstrumentBankEvidenceReader banking,
+    IBankingTreasuryAccountCapability accounts, TimeProvider clock,
+    Shared.Contracts.Subledger.IReceivableEvidenceReader receivables) : ICustomerInstrumentReader
 {
     public Task<IReadOnlyList<CustomerInstrument>> ReadAsync(TenantId tenant, Guid entity, Guid buyer, int offset, int limit, CancellationToken ct) =>
         transactions.ExecuteAsync<IReadOnlyList<CustomerInstrument>>(tenant,async (context,token) =>
@@ -22,6 +25,7 @@ public sealed class InstrumentRepository(ITransactionCoordinator transactions) :
                     bool_or(event_type='Returned') over (partition by series_id)
                 from finance_payments.instrument_event
                 where tenant_id=$1 and legal_entity_id=$2 and party_id=$3
+                    and coalesce(snapshot->'Face'->>'Outgoing','false')='false'
                 order by series_id,version desc limit $4 offset $5
                 """,context.Connection,context.Transaction);
             query.Parameters.AddWithValue(tenant.Value);
@@ -66,7 +70,7 @@ public sealed class InstrumentRepository(ITransactionCoordinator transactions) :
                 var e = JsonSerializer.Deserialize<InstrumentEvent>(reader.GetString(0))!;
                 foreach (var line in e.Face.Allocations!.Where(l => items.Contains(l.OpenItemId)))
                     rows.Add(new(e.SeriesId,e.Face.InstrumentId,line.OpenItemId,e.Face.PartyId,e.Face.Currency,e.State,
-                        e.Face.Maturity,line.Amount,e.State is "Returned" or "Cancelled" ? 0m : line.Amount));
+                        e.Face.Maturity,line.Amount,e.State is "Returned" or "Cancelled" or "ClearanceEvidenceMatched" ? 0m : line.Amount));
             }
             return rows;
         },ct);
@@ -98,7 +102,60 @@ public sealed class InstrumentRepository(ITransactionCoordinator transactions) :
                     return reader.GetString(1) == hash ? previous : throw new PaymentException("payments.idempotency_conflict","The request has changed.");
             }
         }
-        var next = InstrumentRules.Next(series,previous,input);
+        if (input.TreasuryAccountId is Guid account)
+        {
+            if (input.EventType != "Presented" || previous is null ||
+                await accounts.GetAsync(tenant,entity,account,token) is not { Type: TreasuryAccountType.Bank, Status: TreasuryAccountStatus.Active } bankAccount ||
+                bankAccount.CurrencyCode is { } currency && currency != previous.Face.Currency)
+                throw new PaymentException("payments.instrument_account_invalid","Check the presenting bank account and currency.");
+        }
+        InstrumentBankEvidence? evidence = null;
+        InstrumentEvent? presentation = null;
+        if (input.StatementLineId is Guid line)
+        {
+            // Different series must not claim the same statement evidence concurrently.
+            await using var guard = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))",context.Connection,context.Transaction);
+            guard.Parameters.AddWithValue($"{tenant.Value}:{entity}:instrument-line:{line}");
+            await guard.ExecuteNonQueryAsync(token);
+            await using var lookup = new NpgsqlCommand("""
+                select snapshot::text from finance_payments.instrument_event
+                 where tenant_id=$1 and legal_entity_id=$2 and series_id=$3 and event_type='Presented'
+                   and not exists (select from finance_payments.instrument_event used
+                      where used.tenant_id=$1 and used.legal_entity_id=$2 and used.snapshot->'BankEvidence'->>'StatementLineId'=$4)
+                 order by version desc limit 1
+                """,context.Connection,context.Transaction);
+            lookup.Parameters.AddWithValue(tenant.Value);
+            lookup.Parameters.AddWithValue(entity);
+            lookup.Parameters.AddWithValue(series);
+            lookup.Parameters.AddWithValue(line.ToString("D"));
+            if (await lookup.ExecuteScalarAsync(token) is string json)
+            {
+                presentation = JsonSerializer.Deserialize<InstrumentEvent>(json);
+                evidence = await banking.ReadAsync(tenant,entity,line,token);
+                if (evidence?.BookingDate > DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime)) evidence = null;
+            }
+        }
+        var next = InstrumentRules.Next(series,previous,input,evidence,presentation);
+        if (input.Face?.Allocations is { } allocations)
+        {
+            // Serialize different series covering the same invoice. A custody transfer never re-reserves paper.
+            var ids = allocations.Select(l => l.OpenItemId).Order().ToArray();
+            foreach (var id in ids)
+            {
+                await using var gate = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended($1,0))",context.Connection,context.Transaction);
+                gate.Parameters.AddWithValue($"{tenant.Value}:{entity}:paper-coverage:{id}");
+                await gate.ExecuteNonQueryAsync(token);
+            }
+            var items = (await receivables.ReadAsync(tenant,entity,ids,token)).ToDictionary(i => i.ItemId);
+            var live = (await CoverageAsync(tenant,entity,ids,token)).ToLookup(i => i.OpenItemId);
+            foreach (var allocation in allocations)
+            {
+                if (!items.TryGetValue(allocation.OpenItemId,out var item) || item.BuyerId != next.Face.PartyId ||
+                    item.Currency != next.Face.Currency ||
+                    allocation.Amount > item.Outstanding-live[allocation.OpenItemId].Sum(i => i.ActiveCoverage))
+                    throw new PaymentException("payments.instrument_allocation_invalid","Check the remaining uncovered invoice amount.");
+            }
+        }
         await using var insert = new NpgsqlCommand("""
             insert into finance_payments.instrument_event
             (tenant_id,legal_entity_id,series_id,version,instrument_id,party_id,event_type,occurred_on,evidence_ref,actor_id,operation_key,request_hash,snapshot)
@@ -111,6 +168,16 @@ public sealed class InstrumentRepository(ITransactionCoordinator transactions) :
             throw new PaymentException("payments.instrument_conflict","An instrument or operation already exists.");
         return next;
     },ct);
+
+    public async Task<InstrumentEvidenceReconciliation?> ReconcileAsync(TenantId tenant, Guid entity, Guid series, int version, CancellationToken ct)
+    {
+        if (version < 1) return null;
+        var history = await HistoryAsync(tenant,entity,series,version - 1,ct);
+        var entry = history.Count == 0 ? null : history[0];
+        if (entry?.Version != version || entry.BankEvidence is not { } recorded) return null;
+        var current = await banking.ReadAsync(tenant,entity,recorded.StatementLineId,ct);
+        return new(series,version,current == recorded ? "Verified" : "ReconciliationRequired",recorded,current);
+    }
 
     public Task<IReadOnlyList<InstrumentEvent>> HistoryAsync(TenantId tenant, Guid entity, Guid series, int after, CancellationToken ct) =>
         transactions.ExecuteAsync<IReadOnlyList<InstrumentEvent>>(tenant,async (context,token) =>

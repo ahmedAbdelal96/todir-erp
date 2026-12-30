@@ -43,7 +43,7 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
                 source.Amount == c.Original && source.CreditItemId == c.CreditItemId;
             var usable = matched && source is { State: "Completed", Method: "Cash" or "BankTransfer", RefundRestricted: false };
             return new CreditPosition(c.PaymentId,c.CreditItemId,c.Currency,c.Original,usable ? c.Remaining : null,
-                c.SourceReference,matched ? source!.State : "Unverified");
+                c.SourceReference,matched ? source!.State : "Unverified",c.Reserved,usable ? c.Remaining-c.Reserved : null);
         }).ToArray();
         return new(positions,credit.Count > size,paper.Take(size).ToArray(),paper.Count > size);
     }
@@ -52,11 +52,15 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
         ? (page-1)*size : throw new RealEstateDevelopmentException("realestate.page_invalid");
 
     public async Task<CollectionStatement> StatementAsync(TenantId tenant, Guid entity, Guid? contract, Guid? buyer,
-        DateOnly agingDate, int page, int size, CancellationToken ct)
+        DateOnly agingDate, int page, int size, Guid? right, string? search, string? component,
+        DateOnly? dueFrom, DateOnly? dueTo, string? maturityFilter, CancellationToken ct)
     {
         await CheckAsync(tenant,entity,false,ct);
         if (agingDate == default) throw new RealEstateDevelopmentException("realestate.aging_date_required");
-        var rows = await links.ScheduleAsync(tenant,entity,contract,buyer,Offset(page,size),size+1,ct);
+        if (search?.Length > 150 || component?.Length > 80 || dueFrom > dueTo ||
+            maturityFilter is not (null or "Conditional" or "Settled" or "Future" or "Due" or "Overdue" or "PastDateUnverified"))
+            throw new RealEstateDevelopmentException("realestate.collection_filter_invalid");
+        var rows = await links.ScheduleAsync(tenant,entity,contract,buyer,Offset(page,size),size+1,ct,right,search?.Trim(),component?.Trim());
         var ids = rows.Take(size).Where(r => r.Link != null).Select(r => r.Link!.OpenItemId).ToArray();
         var items = (await receivables.ReadAsync(tenant,entity,ids,ct)).ToDictionary(i => i.ItemId);
         var result = new List<StatementInstallment>();
@@ -72,12 +76,16 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
             var maturity = line.DueDate is null ? "Conditional" : position?.Outstanding == 0m ? "Settled" :
                 line.DueDate > agingDate ? "Future" : line.DueDate == agingDate ? "Due" :
                 position is null ? "PastDateUnverified" : "Overdue";
+            // Filter owner-derived states only after reconciliation. HasMore advances through source pages.
+            if (maturityFilter != null && maturity != maturityFilter ||
+                dueFrom.HasValue && !(line.DueDate >= dueFrom) || dueTo.HasValue && !(line.DueDate <= dueTo)) continue;
             result.Add(new(r.ContractId,r.Number,r.Revision,line.Sequence,line.ComponentCode,line.Amount,line.CurrencyCode,
                 line.DueDate,maturity,coverage,position?.Outstanding,position,
                 position is null ? [] : paper[position.Obligation.OpenItemId]
-                    .Where(i => i.BuyerId == position.Obligation.BuyerId && i.Currency == position.Currency).ToArray()));
+                    .Where(i => i.BuyerId == position.Obligation.BuyerId && i.Currency == position.Currency).ToArray(),
+                r.PropertyRightId,r.UnitCode,r.Buyers));
         }
-        var paymentIds = items.Values.SelectMany(i => i.Applications).Where(a => a.CreditType == "Payment")
+        var paymentIds = result.SelectMany(i => i.Source?.Applications ?? []).Where(a => a.CreditType == "Payment")
             .Select(a => Guid.TryParse(a.CreditReference,out var id) ? id : Guid.Empty).Distinct().ToArray();
         var evidence = await receipts.ReadReceiptsAsync(tenant,entity,paymentIds,ct);
         return new(agingDate,result,rows.Count > size,result.Count == 0 ? "NoData" :
@@ -122,6 +130,35 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
             : throw new RealEstateDevelopmentException("realestate.receivable_unavailable",409)).ToArray();
     }
 
+    public async Task<IReadOnlyList<CreditHoldStatus>> HoldsAsync(TenantId tenant, Guid entity, Guid contract, CancellationToken ct)
+    {
+        await CheckAsync(tenant,entity,false,ct);
+        await contracts.GetSaleContractAsync(tenant,entity,contract,ct);
+        return await credits.HoldsAsync(tenant,entity,contract,ct);
+    }
+
+    public async Task<CreditHoldStatus> ChangeHoldAsync(TenantId tenant, Guid entity, Guid actor, string key,
+        CreditHold hold, bool release, CancellationToken ct)
+    {
+        await CheckAsync(tenant,entity,true,ct);
+        key = RealEstateCommercialRules.NormalizeKey(key);
+        if (hold.Id == Guid.Empty || hold.Amount <= 0 || decimal.Round(hold.Amount,6) != hold.Amount)
+            throw new RealEstateDevelopmentException("realestate.reservation_invalid");
+        var sale = await contracts.GetSaleContractAsync(tenant,entity,hold.ContractId,ct);
+        static RealEstateDevelopmentException Conflict() => new("realestate.credit_reservation_conflict",409);
+        return await links.WithTargetLockAsync(tenant,entity,hold,async issued =>
+        {
+            if (release)
+                return await credits.ChangeAsync(tenant,entity,actor,key,hold,Guid.Empty,"",0,true,ct) ?? throw Conflict();
+            var line = sale.Schedule.SingleOrDefault(l => l.Sequence == hold.Sequence);
+            var receipt = (await receipts.ReadReceiptsAsync(tenant,entity,[hold.PaymentId],ct)).SingleOrDefault();
+            if (line is null || sale.Revision != hold.Revision || receipt is null ||
+                !sale.Parties.Any(p => p.PartyId == receipt.PartyId && p.RoleCode is "Buyer" or "CoBuyer")) throw Conflict();
+            return await payments.ReserveAsync(tenant,entity,actor,key,hold,receipt.PartyId,line.CurrencyCode,
+                issued ? 0m : line.Amount,ct) ?? throw Conflict();
+        },ct);
+    }
+
     public async Task<SubledgerApplicationResult> ApplyAsync(TenantId tenant, Guid entity, Guid actor, Guid membership, Guid correlation,
         string key, ApplyInstallmentReceipt request, CancellationToken ct)
     {
@@ -141,9 +178,13 @@ public sealed class CollectionService(CollectionRepository links, RealEstateDeve
         // Subledger owns the atomic batch, including recovery after a committed response is lost.
         var operation = "re-" + RealEstateCommercialRules.Hash(new { entity, key = RealEstateCommercialRules.NormalizeKey(key) });
         var targets = selected.Select((m,index) => new ReceiptTarget(m.OpenItemId,request.Lines[index].Amount)).ToArray();
+        if (request.ReservationId.HasValue && targets.Length != 1)
+            throw new RealEstateDevelopmentException("realestate.reservation_invalid");
+        CreditHold? hold = request.ReservationId is Guid id ? new(id,selected[0].ContractId,selected[0].Revision,
+            selected[0].Sequence,request.PaymentId,targets[0].Amount) : null;
         var result = await payments.ApplyAsync(tenant,actor,membership,correlation,
             new(entity,selected[0].BuyerId,items.Values.First().Currency,request.PaymentId,request.ApplicationDate,
-                request.SettlementDate,operation,targets),ct);
+                request.SettlementDate,operation,targets,hold),ct);
         return result.Application ?? throw new RealEstateDevelopmentException(result.ErrorCode ?? "realestate.application_failed",409);
     }
 }

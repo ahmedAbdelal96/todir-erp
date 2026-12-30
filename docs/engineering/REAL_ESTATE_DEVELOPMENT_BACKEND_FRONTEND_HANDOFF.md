@@ -12,7 +12,7 @@ Sections below extend the baseline through R05–R06 collections and amendment e
 - **Base prefix**: `/api/v1/real-estate-development/legal-entities/{legalEntityId:guid}`
 - **Authentication**: Cookie session + `X-CSRF-TOKEN` header (obtained from `GET /api/v1/auth/csrf` and `POST /api/v1/auth/login`).
 - **Module Lifecycle Enforcement**: All routes enforce `real-estate-development` entitlement and tenant/legal-entity activation (`403 realestate.module_unavailable` when disabled/unentitled).
-- **Idempotency**: All mutating `POST` commands (except `/identities`, `/offers/preview`, and `/holds/expire`) require `Idempotency-Key` header (1–200 chars). Replaying the same key + payload returns the persisted result without re-executing; reusing a key with a different payload returns `409 realestate.idempotency_conflict`.
+- **Idempotency** — Real Estate writes require `Idempotency-Key` (1–200 characters) except `/identities` and `/holds/expire`. Offer and amendment previews have no persisted effect. Preserve the key, user, scope and exact payload through timeouts. Changed requests conflict. See the owner-specific conflict codes and shorter instrument key limit below.
 - **Optimistic Concurrency**: Versioned mutations (`verify-authority`, `release`, `properties/{unitId}/revisions`, `holds`, `reservations`, `claims/{id}/release`, `reservations/{id}/deposit`, `reservations/{id}/cancel`, `reservations/{id}/dispute`, `holds/{id}/confirm`, `offers/{id}/revisions`, `offers/{id}/withdraw`) require `expectedVersion` / `expectedRevision` / `expectedDevelopmentVersion` / `expectedSnapshotFingerprint` and return `409 realestate.stale_version` or `409 realestate.offer_preview_stale` on mismatch.
 
 ---
@@ -194,6 +194,20 @@ Response (`200 OK`):
 
 ## R05–R06 collection and amendment routes
 
+Use the Real Estate base prefix in §1. The Development API publishes `GET /openapi/v1.json`. The integration check `CollectionRoutesHaveOpenApiContractsAndRequireAuthentication` checks the live document for the collection and amendment routes and checks anonymous denial on the worklist. Route presence alone cannot establish authority, settlement or source coverage. The API returns ISO calendar dates, UUIDs and camelCase fields. Keep money in exact decimal form, grouped by currency. Never derive a transaction amount from rounded display text.
+
+**Permission combinations** apply within the current tenant and legal entity. Financial reads below mean all three of `subledger.read`, `payments.read` and `invoicing.customer_invoice.read`. The collection service also checks access to the Real Estate, Payments, Subledger and Invoicing modules.
+
+| Operation | Required in addition to financial reads |
+| --- | --- |
+| Read issued items | `realestate.contract.read` |
+| Link an issued item or apply a receipt | `realestate.contract.manage`, `subledger.application.create` |
+| Collections, customer sources, amendment history, amendment reconciliation, refund position | `realestate.contract.read`, `subledger.statement.read` |
+| Preview an amendment | `realestate.contract.manage`, `subledger.statement.read` |
+| Record an amendment | `realestate.contract.manage`, `subledger.statement.read`, `realestate.authority.verify` |
+
+Schedule event recording has its own permission pair below. Permissions let a user record evidence within scope. They do not substitute for legal or accounting authorization.
+
 ### Signed schedule maturity (R05 prerequisite)
 
 For POST /contracts (realestate.contract.manage), supply a date only for FixedDate. In the returned contract and GET /contracts/{contractId}, schedule[].dueDate for ContractDate is the recorded signedOn date plus optional daysAfterBasis (0–36500 calendar days). GET /contracts/{contractId}/installments returns the same calculation in installments[].dueDate. Both reads require realestate.contract.read. Signing on 2026-12-29 yields 2026-12-29 for a down payment with no offset and 2027-01-03 with five days. FixedDate retains its original date. EventTriggered remains null without qualifying evidence. Do not derive delinquency from null or infer collection authority, legal effect or outstanding debt from these dates.
@@ -202,23 +216,65 @@ RecurringCalendar requires one signed row per occurrence with calendar.monthsFro
 
 ### RE-UX06 issued items and receipt applications
 
+#### Reserving an existing receipt before issuance
+
+Use GET `/contracts/{contractId}/credit-reservations` with the same access as issued obligations. Each CreditHoldStatus contains hold, state and applicationBatchId. POST `/credit-reservations/reserve` or `/credit-reservations/release` with the same permissions as receipt applications. Both accept CreditHold. Generate a stable id for each reservation and use a distinct Idempotency-Key for each action. Keep the body unchanged on release.
+
+```json
+{
+  "id": "99e99583-aafa-4f9a-afbf-dfc4b23414ec",
+  "contractId": "20000000-0000-4000-8000-000000000002",
+  "revision": 1,
+  "sequence": 2,
+  "paymentId": "90000000-0000-4000-8000-000000000001",
+  "amount": 50000
+}
+```
+
+These are illustrative IDs. Pick an unissued schedule line and a completed same-party and same-currency receipt. The customer source shows remaining credit, reserved and available. Available is remaining less reserved. Null means unusable. An earmark moves no cash and creates no debt. Active reservations prevent rescheduling. After linking the issued item, POST `/receipt-applications` with reservationId equal to the hold id and exactly one matching line for the full reserved amount. Subledger consumes it in the application transaction. A reversed application restores ordinary credit. It does not reactivate the reservation. Use GET after a lost response to distinguish Reserved, Released and Consumed. A consumed reservation links to its original application batch.
+
+A reserved credit cannot fund an unrelated application (payments.credit_reserved). A consumed, released or mismatched hold returns payments.reservation_conflict. Treat realestate.reservation_invalid as invalid input. On 409 realestate.reservation_target_invalid or realestate.credit_reservation_conflict refresh the schedule and reservations before retry. Do not silently substitute an ordinary application. The imported Development contract does not supply a completed receipt. Create one through Payments before testing this flow.
+
 Under the entity route, POST /issued-obligations accepts IssuedObligation (contractId, revision, sequence, invoiceId, openItemId, buyerId, evidence). This is a factual match to a pre-existing invoice debit. The amount, party, date, currency, entity, active revision and invoice identity must match. A pending specialist decision stays pending. The operation cannot issue a legal receivable or reserve future credit.
 
 POST /receipt-applications accepts ApplyInstallmentReceipt (paymentId, applicationDate, settlementDate, lines of contractId, revision, sequence, amount). Supply 1–50 distinct mapped targets for one buyer and currency. Use Payments incoming and complete commands once for cash or bank transfers. Reuse an existing completed receipt, including a converted reservation deposit. Keep the same Idempotency-Key and body on timeout. The owner returns batchId, applicationIds and alreadyApplied. A changed payload conflicts. Retry only the allocation when the receipt exists. An unallocated balance stays with the payment.
 
 GET /contracts/{contractId}/issued-obligations returns the mapped subset in sequence order, bounded by the signed schedule. Empty does not imply zero due. Each CollectionPosition includes original, settled, outstanding, currency, dueDate, scheduleReference, ownerVersion and application history. Deduplicate creditRemaining by creditItemId. ReversedOn records a correction. Use the owner's current outstanding amount. A reversed application does not imply a cash reversal.
 
-All three require subledger.read, payments.read and invoicing.customer_invoice.read. Reads require realestate.contract.read. Commands require realestate.contract.manage, subledger.application.create and Idempotency-Key. Errors include realestate.issued_item_mismatch, realestate.obligation_link_conflict, realestate.issued_item_required, payments.idempotency_conflict and payments.application_over_available. Refresh owner records before any corrected allocation.
+Use current revision and sequence from the mapped position, including for untouched items carried forward after rescheduling. A reservation deposit can be reused only for its converted contract and verified deposit state. Do not spread that deposit across unrelated contracts. For a normal receipt split across contracts, show every application against its own open item and display the remaining payment credit once. A partially successful network journey can leave a completed payment without an application. Recover the existing payment first.
 
-### RE-UX07 cheque evidence
+### RE-UX07a registration and RE-UX07b custody and outcomes
+
+POST `/api/v1/payments/legal-entities/{entityId}/instruments/batches/incoming` requires payments.incoming.create. Use the sibling `/outgoing` with payments.outgoing.create for paper issued to a counterparty. Both take InstrumentBatch with a stable batchId and 1–100 rows. Each row contains a distinct rowId and command (InstrumentCommand). Use Received for incoming or Issued with face.outgoing true for outgoing. Supply version zero, actual custody, event date and evidence. Outgoing paper cannot cover a customer receivable. It is excluded from collection views. The original seriesId is face.instrumentId. Use that ID for later events. For outgoing series retain payments.outgoing.create in addition to the action permissions below.
+
+Each accepted row commits independently with the key derived from batchId and rowId. InstrumentBatchResult returns accepted, rejected, unknown, remaining and rows with rowId, status, errorCode and recorded. Keep the original identifiers for retries and corrected rejected rows. Recover Unknown with the identical command before continuing the remaining rows. Reuse of an accepted key for a different command conflicts. Duplicate row IDs reject the envelope with payments.instrument_batch_invalid. Wrong direction or event rejects that row with payments.instrument_row_invalid. A second live allocation exceeding uncovered outstanding returns payments.instrument_allocation_invalid. An issued cheque is evidence of paper only. It creates no outgoing payment.
+
+For registration, each cheque has its own series, first face and operation key. The single-series endpoint commits one event at a time. Keep per-row results for a multi-cheque entry, recover each ambiguous response using its original key and never resubmit confirmed rows under new identities. A group of successful rows does not imply that every row succeeded.
+
+Start with `expectedVersion: 0` and use the last committed `version` for each subsequent event. Supply a distinct 1–180 character key per event. Dates must be nondecreasing. Both custodian and evidenceReference are required and limited to 200 characters each. Transferred requires a different custodian. Supply no face for a transfer, presentation, return, cancellation or reported clearance. A future-dated receipt stays PendingMaturity in history until another event. Maturity alone does not change custody or create cash.
 
 Optional face.allocations requires subledger.statement.read. Supply 1–100 distinct openItemId and amount pairs from issued obligations for the same buyer and currency. Their sum cannot exceed the cheque amount. Repeat the intended allocations on replacement. Omitting allocations leaves the new face unassigned. Each verified statement installment exposes instruments with seriesId, instrumentId, maturity, state, faceAllocation and activeCoverage. Returned and cancelled paper retains its face allocation with zero active coverage. Coverage describes paper only. Several instruments can refer to the same obligation, and subsequent settlements can leave coverage above outstanding. Never subtract it from outstanding or add it to receipts.
 
-Payments owns GET and POST /api/v1/payments/legal-entities/{entityId}/instruments/{seriesId}/events. GET requires payments.read and returns up to 100 events in version order after the optional afterVersion cursor. POST accepts InstrumentCommand (eventType, expectedVersion, occurredOn, custodian, evidenceReference, face) and Idempotency-Key. Use a stable seriesId matching the first instrumentId. Face is required for Received and Replaced only, with instrumentId, partyId, beneficiary, bank, numberLastFour, maturity, amount and currency. Send only the four-digit suffix. Never include an account number or scan in free text.
+Payments owns GET and POST /api/v1/payments/legal-entities/{entityId}/instruments/{seriesId}/events. GET requires payments.read and returns up to 100 events in version order after the optional afterVersion cursor. POST accepts InstrumentCommand (eventType, expectedVersion, occurredOn, custodian, evidenceReference, face) and Idempotency-Key. Use a stable seriesId matching the first instrumentId. Face is required for Received, Issued and Replaced only, with instrumentId, partyId, beneficiary, bank, numberLastFour, maturity, amount and currency. Send only the four-digit suffix. Never include an account number or scan in free text.
 
-Received may be PendingMaturity. Transferred records custody. Presented requires maturity. Returned permits replacement by a distinct instrument for the same party, beneficiary, amount and currency. Replaced retains the prior identity. Cancelled ends an eligible series. ClearanceReported yields AwaitingBankVerification. FinancialEffect stays Restricted under RE-F2. Do not mark a receipt paid or create a new payment on the basis of a custody event. Reads preserve previous paper even after replacement. Commands use payments.incoming.create, with payments.cancel_pending for replacement or cancellation and payments.provider.reconcile for reported outcomes. Refresh history after a 409 version or key conflict.
+Received may be PendingMaturity. Transferred records custody. Presented requires maturity. Returned permits replacement by a distinct instrument for the same party, beneficiary, amount and currency. Replaced retains the prior identity. Cancelled ends an eligible series. Commands use payments.incoming.create, with payments.cancel_pending for replacement or cancellation and payments.provider.reconcile for reported outcomes. Refresh history after a 409 version or key conflict.
 
-### RE-UX08 and RE-UX16 collections
+Outgoing clearance matching requires a Payment debit and outgoing return matching requires a ReturnedCheque credit. Outgoing financial recognition remains restricted under RE-F2.
+
+**Bank evidence workflow**
+
+1. For Presented, supply the optional **treasuryAccountId** on InstrumentCommand to permit later matching. Select the actual Banking account using `GET /api/v1/banking/treasury-accounts?legalEntityId={entityId}` with `banking.accounts.read`. Use the actual presentation reference in evidenceReference. Keep the Banking account identity distinct from a Payments paymentAccountId.
+2. With `banking.statements.read`, use Banking GET `/treasury-accounts/{accountId}/statements`, `/statements/{statementId}/lines` and `/statement-lines/{lineId}` under `/api/v1/banking`, each with legalEntityId. Attach **statementLineId** to ClearanceReported or Returned. The line must be eligible and unused, on a validated statement for the presenting account. The reference, amount and currency must match the presentation and cheque. The booking date must be between presentation and outcome, no later than today.
+3. ClearanceReported without a line enters AwaitingBankVerification. For incoming paper, a matching Receipt credit from Presented or AwaitingBankVerification yields ClearanceEvidenceMatched. Returned can record the factual return from Presented or AwaitingBankVerification. A ReturnedCheque debit can evidence that return, including a subsequent evidence event for an unevidenced return. After ClearanceEvidenceMatched the debit is required and cannot predate the matched credit. Returned, Cancelled and ClearanceEvidenceMatched have zero active paper coverage. **FinancialEffect remains Restricted.** No bank match here posts a payment or discharges a debt.
+4. Recheck the recorded version using `GET /instruments/{seriesId}/events/{version}/bank-evidence` under Payments with `payments.read`, `banking.statements.read` and available Banking access. InstrumentEvidenceReconciliation compares recorded and current evidence, including statement and line versions. Verified means an exact match. ReconciliationRequired means a changed or unavailable source. A version without attached bank evidence returns 404. History can omit treasuryAccountId and bankEvidence when Banking access is unavailable. Never treat redaction as evidence that a cheque was not cleared.
+
+### RE-UX08 collection worklist and RE-UX16 contract statement
+
+Optional filters are propertyRightId, search (literal contract number or unit code substring, maximum 150 characters), component (exact component code), dueFrom and dueTo (inclusive) and maturity (one of the six values below). A reversed range or unknown state returns realestate.collection_filter_invalid. UnitCode, propertyRightId and buyers accompany each item. Resolve buyer labels through the authorized Directory lookup. A dated range excludes unresolved conditional rows. Date and maturity filters apply after owner reconciliation to a bounded source page. Continue while hasMore even when a page contains no matches. The receipts array covers only returned verified rows.
+
+For the worklist omit contractId. For a statement filter on contractId and use buyerId to narrow the contract set if necessary. Both routes return the same `CollectionStatement` shape. Keep `items[].contractAmount`, `source.settled`, `outstanding`, paper coverage and party-level unallocated credit in separate columns or totals. Deduplicate across pages by contract, revision and sequence for rows, payment ID for receipts and application ID for applications. Refresh all affected pages after a change. Do not apportion one receipt's full value to each contract.
+
+Page coverage is `NoData`, `Incomplete` or `VerifiedPage`. Row coverage is `Unlinked` when no issued mapping exists, `Unavailable` when the referenced owner evidence fails verification, or `Verified` when it matches. An empty or incomplete page cannot support a definitive customer total. Treat `outstanding: null` as unknown. Aging a conditional row against a later date never supplies its missing event.
 
 GET /collections?agingDate=2026-12-29 supports optional buyerId and contractId. Page and pageSize default to 1 and 50 with 100 rows maximum. The page is ordered by signature descending, contract ID, then signed row order. AgingDate classifies maturity against current owner balances and does not reconstruct a historical statement. The report covers recorded non-blocked sales only. Joint buyers share the same contractual row. Never sum several buyer views to get portfolio totals.
 
@@ -226,44 +282,112 @@ StatementInstallment retains the contracted amount separately from nullable outs
 
 GET /collections/customers/{buyerId}/sources uses the same page bounds with independent moreCredits and moreInstruments flags. CreditPosition carries remaining only for matched completed cash or bank-transfer sources. Legacy sourceReference without a Payments identity is Unverified. Do not treat a reversed receipt's open credit as spendable. Instruments describe the party's paper, including previouslyReturned, without implying coverage of a particular contract. Both routes also require subledger.statement.read.
 
-POST /contracts/{contractId}/schedule-events records authorized evidence for a matching signed EventTriggered triggerReference. Requires realestate.contract.manage, realestate.authority.verify and Idempotency-Key. Send revision, sequence, occurrenceDate, triggerReference and evidenceReference. An unrelated reference returns realestate.trigger_mismatch. A different occurrence for the same signed row conflicts. No automatic event is inferred from age or planned handover. A legacy row without a named trigger stays conditional.
+POST /contracts/{contractId}/schedule-events records authorized evidence for a matching signed EventTriggered triggerReference. Requires realestate.contract.manage, realestate.authority.verify and Idempotency-Key. Send revision, sequence, occurrenceDate, triggerReference and evidenceReference. Use the current revision and an actual occurrence between signedOn and today's UTC date inclusive. An unrelated reference returns realestate.trigger_mismatch. A different occurrence for the same signed row conflicts. No automatic event is inferred from age or planned handover. A legacy row without a named trigger stays conditional.
 
-### RE-UX09a and RE-UX09b
+### RE-UX09a rescheduling and RE-UX09b early settlement
 
-POST /contracts/{contractId}/amendments/preview accepts AmendmentTerms with kind, expectedRevision, effectiveOn, reason, authorityReference and evidenceReference. Reschedule selects sequences and replacements with fresh increasing sequence identities, fixed future dates and preserved component totals. EarlySettlement accepts concession as a proposal. POST /contracts/{contractId}/amendments takes terms and previewToken with Idempotency-Key. Reuse the key on lost response. Refresh after realestate.amendment_stale. GET on the same path returns history newest first, page size 20. Requires financial reads and subledger.statement.read plus contract read for history, manage for commands and authority.verify to record.
+For an EarlySettlement concession set concessionComponent to a current component code. The server can resolve a single component automatically. It rejects unknown codes, ambiguous concessions, amounts above that component's remaining value and precision beyond the owner scale. Display impact.settlementComponents with scheduled, applied, issuedOpen, proposedConcession and proposedRemaining per component. This proposal leaves issued amounts unchanged. Obtain a fresh preview if the buyer pays while a proposal is under review.
+
+All amendment kinds use the same preview and record routes, including RE-UX10 and RE-UX11a/b. The contract must be Recorded, its legal effect neither Blocked nor Rejected, and expectedRevision current. Use an effectiveOn between the signature date and today's UTC date inclusive, a 3–500 character reason, authorityReference up to 200 characters and evidenceReference up to 500. Omit fields belonging to other kinds. Amount precision comes from FinanceBase on effectiveOn.
+
+Display the server's `before`, `proposed`, `issued`, `buyers`, `originalRightId`, `resultRevision`, `currency` and monetary summary before recording. Send the normalized preview terms and opaque token together as `{ "terms": { … }, "previewToken": "…" }`. Never hash or recalculate a preview client-side. Store the returned `AmendmentRecord.id` for dependent actions. History pages start at 1 and stop at 10000, in groups of 20.
+
+For Reschedule, select 1–200 distinct current sequences. Each replacement is a `ContractScheduleInput` with a unique sequence above the old maximum, positive amount, original currencyCode, original componentCode, dueDateBasis `FixedDate` and a future dueDate. Preserve the sum per component and stay within 200 resulting rows. Issued, conditional or already due rows cannot be replaced by a commercial-only revision. Check the returned state for instrument restrictions. After a CommercialRevision refetch the current schedule and mapped rows before allocating. Leave the prior snapshot unchanged.
+
+For EarlySettlement, concession ranges from zero through the positive commercial remainder. The proposal compares the current consideration less confirmed applications against the amount after concession. Even if the proposed remainder is zero, pending review supplies no receipt, credit note, discharge or permission to close the contract.
+
+POST /contracts/{contractId}/amendments/preview accepts AmendmentTerms with kind, expectedRevision, effectiveOn, reason, authorityReference and evidenceReference plus the applicable kind-specific fields. Check `impact` for current contract and possession states, property and financial effects, restriction, hasReservedCredit, instruments, refundSource and attributedReceiptAmount. Historical records may predate impact. Always refresh the preview before a new decision.
+
+POST /contracts/{contractId}/amendments takes terms, previewToken and optional execute with Idempotency-Key. **Recording a CommercialRevision commits the revision even when execute is omitted.** Never use the record endpoint as a dry run. For a restricted or pending action, omit execute to preserve evidence only. Sending `execute: true` on a restricted effect returns 409 with the restriction code. Never downgrade and retry a denied execution automatically as a different command. Retry an ambiguous outcome with the identical payload, key and actor. GET on the same path returns history newest first.
 
 CommercialRevision changes the commercial schedule only. Restricted preserves the original schedule. PendingReview cannot waive debt or imply collection. ConfirmedOpen is issued open only. CommercialRemaining is consideration less confirmed settlements. ProposedRemaining is a scenario, never the owner balance.
 
-### RE-UX11a and RE-UX11b
+For recovery use `GET /contracts/{contractId}/amendments/{reviewId}` to compare `recorded` with currentRevision, contractState, legalEffectState, possessionState, currentRightId, ownerBalancesChanged, currentIssued and optional refund. The reviewState can retain the original state or report Superseded, OwnerBalancesChanged, RightsChanged, TargetUnavailable or BuyerUnavailable. Inspect ownerBalancesChanged independently even if the rights or buyer status takes precedence. Preserve the historical snapshot and obtain a fresh preview for changed intent.
 
-Use the amendment routes for Assignment with newBuyerId and optional privateConsideration, or Swap with targetRightId and replacementPrice. PendingReview preserves all original parties, receipts and claims. Private consideration never enters developer cash. Swap validates active released rights under the same legal seller and rechecks availability inside the claim lock. A competing claim returns realestate.swap_target_unavailable. No reservation or release is implied by a preview or a recorded proposal. No authorized legal transfer path is active under RE-G02.
+### RE-UX11a buyer assignment and RE-UX11b unit swap
+
+Select an active, visible Directory party outside the current buyer set. Private consideration is optional, nonnegative and separate from consideration owed to the developer. Display proposedBuyerName alongside the original buyers. For a swap, use a different right with positive replacementPrice in contract currency. The server returns priceDifference (replacement less original consideration) and rightsVersion. Treat the version as opaque. Refresh both properties after a conflict and require a new preview. A negative difference cannot authorize an automatic refund.
+
+Use the amendment routes for Assignment with newBuyerId, optional privateConsideration and optional obligationTreatment (`Preserve` or `TransferRequested`), or Swap with targetRightId, replacementPrice and optional proposedCarry. PendingReview preserves all original parties, receipts and claims. TransferRequested records intent only. Private consideration never enters developer cash. Proposed carry defaults to zero and cannot exceed either applied or replacementPrice. The swap proposal's proposedRemaining is replacementPrice less proposedCarry. Swap validates active released rights under the same legal seller and rechecks availability inside the claim lock. A competing claim returns realestate.swap_target_unavailable. No reservation or release is implied by a preview or a recorded proposal. No authorized legal transfer path is active under RE-G02.
 
 ### RE-UX10 cancellation and refund
 
-Record Cancellation through the amendment routes. Termination and Refund require the Cancellation record ID in priorActionId. Release requires the Termination record ID. These are separate evidence records. Restricted never frees a right or creates a payable. Refund also takes refundRequested against the existing converted deposit. No fee is inferred from a difference.
+Use one action per request. For a dependent action, use a prior record of the required kind on the same contract and revision, with effectiveOn no earlier than its predecessor. Never substitute the contract ID, deposit ID or preview token for priorActionId. A restricted release leaves the original right claimed. Do not advertise availability based on a pending cancellation.
+
+Record Cancellation through the amendment routes. Termination and Refund require the Cancellation record ID in priorActionId. Release requires the Termination record ID. These are separate evidence records. Restricted never frees a right or creates a payable. Refund takes positive refundRequested and optional refundReceiptId, defaulting to the converted deposit. The receipt must be a completed, unrestricted cash or bank transfer for a buyer and contract currency. The request cannot exceed the attributed deposit or the active applications of that receipt to this contract. Do not add the same deposit and its applications twice.
 
 GET /contracts/{contractId}/amendments/{reviewId}/refund reads a RefundPosition. Independently authorized Payments refunds for that original receipt use the correlation reason RE- followed by the review UUID without hyphens. Use the Payments refund draft and completion APIs with separate stable keys, payments.refund.create and payments.complete_manual. Draft payments are pending, completed outflows are paid. RemainingRequested compares the request with actual payments. It is not authorization to pay or an accounting liability. An excess needs reconciliation.
 
+Read `GET /{paymentId}/refund-eligibility` under Payments with `payments.read` before an independently authorized payout. `PaymentRefundEligibilityView` reports originalAmount, alreadyRequestedOrRefundedAmount, remainingRefundableAmount and eligible for the receipt as a whole. Compare with the review's requested, paid, pending, remainingRequested and payments. A pending outflow still counts against capacity. RemainingRequested is the nonnegative difference between requested and paid, including amounts still pending. Never initiate another payout for an unresolved pending amount.
+
+The review states are Requested, PaymentPending, PartiallyPaid, Paid and ReconciliationRequired. Use uncommittedRequest for the request portion remaining after both paid and pending amounts, floored at zero. For the acceptance case the original deposit is EGP 20,000, the request is 18,000 and one completed 10,000 refund leaves 8,000 requested but unpaid. The 2,000 difference is no evidence of a fee. Re-read both owner eligibility and the review after completion or reversal. Stop payout on unverified amounts, a mismatched currency, excess payments or incomplete evidence.
+
 ### Route and recovery index
 
-The following paths are relative to the Real Estate prefix unless the owner is named. All mutating commands require the session CSRF token. The preview has no side effects. Supply a stable Idempotency-Key for all writes. A mutation returns HTTP 200 with the object shown below. A 409 requires checking the original operation and current owner state before changing intent. Do not retry rejected validation as a new cash movement.
+The following paths are relative to the Real Estate prefix unless the owner is named. All POST requests require the session CSRF token. The preview has no side effects. Supply a stable Idempotency-Key for writes. Real Estate and single instrument events return HTTP 200. Payments created drafts return 201. A 409 requires checking the original operation and current owner state before changing intent. Do not retry rejected validation as a new cash movement.
 
 | Journey | Method and path | Request → successful result |
 | --- | --- | --- |
 | RE-UX06 | POST /issued-obligations | IssuedObligation → IssuedObligation |
 | RE-UX06 | POST /receipt-applications | ApplyInstallmentReceipt → SubledgerApplicationResult |
+| RE-UX06 | POST /credit-reservations/reserve or /credit-reservations/release | CreditHold → CreditHoldStatus |
+| RE-UX06, 16 | GET /contracts/{contractId}/credit-reservations | CreditHoldStatus[] |
+| RE-UX07a | Payments POST /instruments/batches/incoming or /instruments/batches/outgoing | InstrumentBatch → InstrumentBatchResult |
 | RE-UX06, 16 | GET /contracts/{contractId}/issued-obligations | CollectionPosition[] |
-| RE-UX07 | Payments POST /instruments/{seriesId}/events | InstrumentCommand → InstrumentEvent |
-| RE-UX07 | Payments GET /instruments/{seriesId}/events | afterVersion → InstrumentEvent[] |
-| RE-UX08, 16 | GET /collections | agingDate, contractId?, buyerId?, page?, pageSize? → CollectionStatement |
+| RE-UX07a/b | Payments POST /instruments/{seriesId}/events | InstrumentCommand → InstrumentEvent |
+| RE-UX07b | Payments GET /instruments/{seriesId}/events | afterVersion → InstrumentEvent[] |
+| RE-UX07b | Payments GET /instruments/{seriesId}/events/{version}/bank-evidence | InstrumentEvidenceReconciliation |
+| RE-UX08, 16 | GET /collections | agingDate, contractId?, buyerId?, propertyRightId?, search?, component?, dueFrom?, dueTo?, maturity?, page?, pageSize? → CollectionStatement |
 | RE-UX08, 16 | GET /collections/customers/{buyerId}/sources | page?, pageSize? → CustomerCollectionSources |
 | RE-UX08 | POST /contracts/{contractId}/schedule-events | ScheduleEvent → ScheduleEvent |
 | RE-UX09a–11b | POST /contracts/{contractId}/amendments/preview | AmendmentTerms → AmendmentPreview |
 | RE-UX09a–11b | POST /contracts/{contractId}/amendments | RecordAmendment → AmendmentRecord |
 | RE-UX09a–11b | GET /contracts/{contractId}/amendments | page? → AmendmentRecord[] |
+| RE-UX09a–11b | GET /contracts/{contractId}/amendments/{reviewId} | AmendmentReconciliation |
 | RE-UX10 | GET /contracts/{contractId}/amendments/{reviewId}/refund | RefundPosition |
 
-Payments prefix is /api/v1/payments/legal-entities/{entityId}. POST /incoming uses CreatePaymentRequest and payments.incoming.create. POST /{paymentId}/complete uses payments.complete_manual. POST /{paymentId}/refunds uses CreateRefundRequest and payments.refund.create. Cash requires payments.cashbox.use. Reverse a confirmed misallocation through POST /api/v1/subledger/applications/{applicationId}/reverse with subledger.application.reverse. Only an actual cash correction uses Payments POST /{paymentId}/reverse with payments.reverse.
+#### Financial sources and owner commands
+
+Payments prefix is `/api/v1/payments/legal-entities/{entityId}`. Keep the same entity on all calls and pass the appropriate branchId when applicable. Use the existing owner selectors. Each draft, completion, allocation, reversal and refund is a separate operation with its own key.
+
+| Owner path | Required permission | Payload or use |
+| --- | --- | --- |
+| Payments GET /accounts | payments.account.read | Select an eligible account in the active entity and branch. |
+| Payments GET /{paymentId} | payments.read | PaymentRecord including id, number, partyId, amount, currencyCode, method, state and version. |
+| Payments GET /{paymentId}/refund-eligibility | payments.read | PaymentRefundEligibilityView for the original receipt. |
+| Payments POST /incoming | payments.incoming.create | CreatePaymentRequest → 201 PaymentRecord. |
+| Payments POST /{paymentId}/complete | payments.complete_manual | No request body. Use the draft ID for a receipt or refund → 200 PaymentRecord. |
+| Payments POST /{paymentId}/refunds | payments.refund.create | CreateRefundRequest against the original receipt → 201 PaymentRecord for the refund. |
+| Payments POST /{paymentId}/reverse | payments.reverse | ReversePaymentRequest → 200 PaymentRecord. |
+| GET /api/v1/invoicing/customer-invoices/{invoiceId}?legalEntityId={entityId} | invoicing.customer_invoice.read | Inspect the invoice behind obligation.invoiceId. |
+| GET /api/v1/subledger/open-items/{openItemId}?legalEntityId={entityId} | subledger.read | Inspect the debit or the payment credit by its own ID. |
+| POST /api/v1/subledger/applications/{applicationId}/reverse | subledger.application.reverse | ReverseApplicationCommand correcting a specific application. |
+
+For `CreatePaymentRequest`, supply legalEntityId, optional branchId, type `CustomerReceipt`, partyId, amount as a decimal string, currencyCode, method `Cash` or `BankTransfer`, paymentAccountId, paymentDate and postingDate. Optional fields are valueDate, bankReference, customerReference, supplierReference, sourceType and sourceReference. Do not invent an invoice or source to fill optional fields. Cash draft and completion operations also require `payments.cashbox.use`. Wait for Completed before applying. Use the returned id as paymentId. Payment creation and completion are never embedded in a Real Estate form submission.
+
+`CreateRefundRequest` carries paymentAccountId, method, amount as a decimal string, paymentDate, postingDate, optional valueDate, reasonCode and optional bankReference. Use the review correlation described in RE-UX10. Cash refund drafts also require `payments.cashbox.use`. A successful draft response alone proves no payout.
+
+To correct an application, send `ReverseApplicationCommand` with legalEntityId as a value object (`{"value":"<entity UUID>"}`), applicationId, idempotencyKey **in the body**, effectiveDate and reason. The endpoint takes the application identity from the route, actorId from the session and correlationId from request context. Refresh applications and receipt availability after reversal. For an actual cash reversal use `ReversePaymentRequest` with paymentDate, postingDate, reasonCode and applicable feeDispositions (feeId, disposition, optional evidenceReference). Resolve any existing refund or active applications through their owner first.
+
+#### Failure and recovery behavior
+
+Use the response `code` when present, with HTTP status as fallback. Localize the action the user can take. Avoid exposing IDs or raw exception details.
+
+| Result | Recovery |
+| --- | --- |
+| 400 realestate.idempotency_key_required, realestate.idempotency_key_invalid, payments.idempotency_key_required | Check the operation key. Preserve a previously accepted key. |
+| 400 realestate.page_invalid, realestate.aging_date_required, realestate.allocation_invalid | Correct dates, paging or amounts. Pages must be 1–10000. |
+| 401 / 403, including realestate.collection_owner_unavailable | Reauthenticate or resolve entity, owner access and permissions before showing protected data. |
+| 404 realestate.contract_unavailable, realestate.amendment_missing | Confirm the current scope and refresh the parent record. |
+| 409 realestate.trigger_mismatch, realestate.trigger_conflict | Re-read the signed trigger and existing evidence. Never overwrite an occurrence. |
+| 409 realestate.issued_item_mismatch, realestate.obligation_link_conflict, realestate.issued_item_required, realestate.receivable_unavailable | Reload invoice, owner item, schedule and existing links. Leave unknown balances unverified. |
+| 409 payments.application_over_available, payments.application_over_target, payments.application_balance_changed | Re-read unallocated credit and target balances before proposing a new allocation. |
+| 409 realestate.idempotency_conflict, payments.idempotency_conflict, payments.instrument_conflict | Reconcile the original operation first. Refresh instrument version and custody before a new action. |
+| 422 payments.instrument_transition_invalid, payments.instrument_allocation_invalid, payments.instrument_amount_invalid | Correct state, dates or face allocations. Never report clearance from a validation failure. |
+| 422 payments.instrument_account_invalid, payments.instrument_bank_evidence_invalid | Check the presenting account, original bank reference and current eligible statement line. Never substitute a free-text clearance claim. |
+| 422 realestate.amendment_invalid, 409 realestate.amendment_stale, realestate.action_already_recorded, realestate.swap_target_unavailable | Review history, current revision, rights and owner evidence. Correct the terms or preview again. |
+| 409 realestate.amendment_rows_protected, realestate.settlement_authority_required, realestate.assignment_restricted, realestate.swap_restricted, realestate.cancellation_restricted, realestate.termination_restricted, realestate.release_restricted, realestate.refund_authority_required | Execution denied. Display the preview restriction and keep protected effects unavailable. |
+| 409 realestate.refund_source_unavailable, realestate.refund_evidence_incomplete, payments.refund_exceeds_refundable_amount, payments.reversal_has_applications, payments.reversal_refund_exists | Reconcile receipt, applications and outstanding refund requests with the respective owner. |
 
 ### Example interaction from authenticated acceptance
 
@@ -281,7 +405,9 @@ Use IDs returned by the preceding owner calls. The UUIDs below illustrate their 
 }
 ```
 
-The response identifies one batch and two application IDs. On replay alreadyApplied is true. The credit remains 10,000 once. Unlinked obligations cannot consume that credit here. No pre-issue earmark exists. In Development Seed, NILE-2026-302 is an imported 1,200,000 EGP agreement pending reconciliation. It has a 240,000 signature installment, an 80,000 fixed installment, and an 880,000 conditional installment. The financial amounts are unknown until mapped. This seed is distinct from the settled acceptance fixtures.
+The response identifies one batch and two application IDs. On replay alreadyApplied is true. The credit remains 10,000 once. Unlinked obligations cannot consume that credit through the application endpoint.
+
+**Development Seed** provides Atlas agreement `NILE-2026-302` for أحمد محمود عبدالسلام, an imported EGP 1,200,000 agreement pending reconciliation. On 2026-12-29 revision 1 has a 240,000 signature installment due that day, an 80,000 fixed installment due 2027-01-31 and an 880,000 conditional installment waiting for `CERT-302`. Check Due, Future and Conditional at that aging date. Before mapping expect unknown outstanding and Incomplete page coverage. Do not invent a certificate or payment to populate the statement. The split receipt, refund and early settlement examples use separate authenticated acceptance fixtures.
 
 For a settlement preview send the following terms. Recording uses the exact same terms object and the returned previewToken.
 

@@ -6,7 +6,7 @@ using Shared.Primitives.Identifiers;
 
 namespace Modules.RealEstateDevelopment.Repositories;
 
-public sealed class AmendmentRepository(ITransactionCoordinator transactions)
+public sealed class AmendmentRepository(ITransactionCoordinator transactions, Shared.Contracts.Payments.ICustomerCreditReader credits)
 {
     public Task<AmendmentRecord> ActionAsync(TenantId tenant,Guid entity,Guid contract,Guid action,CancellationToken ct) =>
         transactions.ExecuteAsync<AmendmentRecord>(tenant,async (context,token) =>
@@ -123,6 +123,8 @@ public sealed class AmendmentRepository(ITransactionCoordinator transactions)
             var record = new AmendmentRecord(Guid.CreateVersion7(),preview);
             if (preview.State == "CommercialRevision")
             {
+                if (await credits.HasReservationAsync(tenant,entity,contract,token))
+                    throw new RealEstateDevelopmentException("realestate.amendment_rows_protected",409);
                 // Copy untouched raw rows, including unresolved triggers, without materializing read-time dates.
                 await using var revise = Command(context,"""
                     insert into business_real_estate.sale_contract_revision

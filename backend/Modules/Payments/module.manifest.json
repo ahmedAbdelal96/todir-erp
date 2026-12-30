@@ -9,7 +9,7 @@
   "scope": "tenant",
   "dependencies": {
     "hard": ["platform-kernel", "directory", "finbase", "ledger", "subledger", "expenses"],
-    "optionalCapabilities": ["platform.files"]
+    "optionalCapabilities": ["platform.files", "banking.statement-evidence", "banking.treasury-accounts"]
   },
   "owns": {
     "schema": "finance_payments",
@@ -18,7 +18,7 @@
   "permissions": ["payments.read", "payments.incoming.create", "payments.outgoing.create", "payments.internal_transfer.create", "payments.complete_manual", "payments.cancel_pending", "payments.reverse", "payments.refund.create", "payments.refund.approve", "payments.account.read", "payments.account.manage", "payments.provider.read", "payments.provider.manage", "payments.provider.retry", "payments.provider.reconcile", "payments.cashbox.read", "payments.cashbox.use", "payments.cashbox.manage", "payments.fee.override", "payments.fx.override", "payments.date.override", "payments.audit.view"],
   "capabilities": {
     "provides": ["payments.money-movement", "payments.payment-accounts", "payments.provider-adapter", "payments.provider-webhooks", "payments.refunds", "payments.internal-transfers", "payments.payment-links", "payments.payment-read-model"],
-    "consumes": ["directory.party", "finbase.money", "finbase.exchange-rate", "subledger.open-items", "ledger.semantic-facts", "platform.numbering", "platform.audit", "platform.transaction-coordination", "platform.outbox"]
+    "consumes": ["directory.party", "finbase.money", "finbase.exchange-rate", "subledger.open-items", "ledger.semantic-facts", "platform.numbering", "platform.audit", "platform.transaction-coordination", "platform.outbox", "banking.statement-evidence", "banking.treasury-accounts"]
   },
   "messaging": { "publishes": ["PaymentCompletedV1", "PaymentCancelledV1", "PaymentReversedV1", "PaymentRefundedV1", "InternalTransferCompletedV1", "PaymentProviderOperationRequestedV1"], "consumes": ["PayrollPaymentRequestedV1"] },
   "lifecycle": { "supportsGoLive": false, "deactivationPolicy": "blocked_if_dependents" }
